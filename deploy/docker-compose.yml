@@ -1,5 +1,7 @@
 services:
   backend:
+    # Na serveru se nebuilduje: image se sestaví jinde (build: slouží jen pro lokální build/tag)
+    image: ${BACKEND_IMAGE:?nastavte BACKEND_IMAGE v .env}
     build: ../backend
     restart: unless-stopped
     environment:
