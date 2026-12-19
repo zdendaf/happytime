@@ -1,3 +1,6 @@
 backend/data/
 .idea/
 .omc/
+
+# deploy secrets/config
+deploy/.env
