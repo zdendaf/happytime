@@ -2,16 +2,16 @@
 # Deploy přes Docker Hub: lokálně postaví image (linux/amd64), pushne ji do
 # registry, na serveru ji stáhne a restartuje stack.
 #
-# Použití:   DOCKER_REPO=uzivatel/happytime-backend deploy/deploy.sh user@server [tag]
-# Proměnné:  DOCKER_REPO (povinné), REMOTE_DIR (výchozí ~/happytime),
+# Použití:   deploy/deploy.sh user@server [tag]
+# Proměnné:  DOCKER_REPO (výchozí zdenekf43274/happytime-backend), REMOTE_DIR (výchozí ~/happytime),
 #            PLATFORM (výchozí linux/amd64)
 #
 # Předpoklady: lokálně `docker login`; na serveru `docker login`, pokud je
 # repozitář privátní. Tag je výchozí krátký git hash (+ -dirty při změnách).
 set -euo pipefail
 
-SERVER="${1:?Použití: DOCKER_REPO=uzivatel/repo $0 user@server [tag]}"
-DOCKER_REPO="${DOCKER_REPO:?Nastavte DOCKER_REPO, např. uzivatel/happytime-backend}"
+SERVER="${1:?Použití: $0 user@server [tag]}"
+DOCKER_REPO="${DOCKER_REPO:-zdenekf43274/happytime-backend}"
 REMOTE_DIR="${REMOTE_DIR:-happytime}"
 PLATFORM="${PLATFORM:-linux/amd64}"
 
