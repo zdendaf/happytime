@@ -1,0 +1,5 @@
+extends:
+  - recommended
+rules:
+  info-license: off
+  operation-4xx-response: off   # /healthz, /v1/time a HTML stránky nemají klientské chyby
