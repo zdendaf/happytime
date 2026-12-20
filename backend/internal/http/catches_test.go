@@ -249,8 +249,13 @@ func TestCreateCatchRateLimit(t *testing.T) {
 func TestRateLimiter(t *testing.T) {
 	l := newRateLimiter(2, time.Minute)
 	now := t1111
-	if !l.allow(1, now) || !l.allow(1, now) || l.allow(1, now) {
-		t.Fatal("limit of 2")
+	for i := 0; i < 2; i++ {
+		if !l.allow(1, now) {
+			t.Fatalf("request %d within limit of 2 was denied", i+1)
+		}
+	}
+	if l.allow(1, now) {
+		t.Fatal("third request must exceed limit of 2")
 	}
 	if !l.allow(2, now) {
 		t.Fatal("separate key")
