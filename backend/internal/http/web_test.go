@@ -237,3 +237,12 @@ func TestPlayerPageHistory(t *testing.T) {
 		t.Error("history must be newest first")
 	}
 }
+
+func TestLeaderboardHasInstallLink(t *testing.T) {
+	ts := newTestServer(t)
+	_, body := get(t, ts.URL+"/")
+	if !strings.Contains(body, `href="https://github.com/zdendaf/happytime/releases/latest"`) ||
+		!strings.Contains(body, "Nainstaluj si aplikaci pro Android a chytej s námi!") {
+		t.Fatalf("install link missing:\n%s", body)
+	}
+}
