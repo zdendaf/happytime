@@ -277,10 +277,10 @@ Android je až po funkčním backendu záměrně: aplikace se testuje proti reá
 
 | # | Otázka | Návrh / dopad |
 |---|---|---|
-| 1 | Pravidla bodování: vzory číslic a váha usage. | Výchozí návrh viz 8; blokuje krok 4. |
+| 1 | Pravidla bodování: vzory číslic a váha usage. | **Rozhodnuto**: návrh z 8, implementováno v `internal/game`. |
 | 2 | Cílový server: Oracle Always Free (ARM) nebo Debian VPS. | Multi-arch image, neblokuje. |
 | 3 | Doména pro API a web. | Nutná pro TLS a OG URL; blokuje krok 6. |
-| 4 | Šťastná minuta v lokálním čase hráče, nebo globálně v jedné zóně. | Návrh: lokální čas; rozhoduje o `tz_offset` a chování při cestování. |
-| 5 | Okno měření usage: den, nebo posledních N hodin před minutou. | Návrh: posledních 60 min před minutou; ovlivňuje Android `UsageStatsManager` a Score. |
+| 4 | Šťastná minuta v lokálním čase hráče, nebo globálně v jedné zóně. | **Rozhodnuto**: lokální čas, pevný `tz_offset` z registrace. Změna zóny zatím není v API (known limitation). |
+| 5 | Okno měření usage: den, nebo posledních N hodin před minutou. | **Rozhodnuto**: posledních 60 min; server `usageMinutes` omezí na 60. |
 | 6 | Obnova účtu při přeinstalaci (device hash vs. nový hráč). | Návrh pro MVP: nový hráč, bez obnovy. |
-| 7 | Frekvence šťastných minut za den a jejich seznam. | Ovlivňuje počet alarmů a rate limity. |
+| 7 | Frekvence šťastných minut za den a jejich seznam. | **Rozhodnuto**: pevný seznam 7 minut (00:00, 11:11, 22:22, 12:34, 23:45, 13:31, 21:12) v `internal/game`; rate limit 10/min. Seznam lze upravit na jednom místě. |

@@ -12,20 +12,30 @@ import (
 	"time"
 
 	"github.com/zdendaf/happytime/backend/internal/store"
+	"github.com/zdendaf/happytime/backend/internal/timesync"
 )
 
 type fixedClock time.Time
 
 func (c fixedClock) Now() time.Time { return time.Time(c) }
 
+// testClock je nastavitelné hodiny.
+type testClock struct{ t time.Time }
+
+func (c *testClock) Now() time.Time { return c.t }
+
 func newTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	return newTestServerWithClock(t, fixedClock(time.Date(2026, 12, 19, 11, 11, 0, 0, time.UTC)))
+}
+
+func newTestServerWithClock(t *testing.T, clock timesync.Clock) *httptest.Server {
 	t.Helper()
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	clock := fixedClock(time.Date(2026, 12, 19, 11, 11, 0, 0, time.UTC))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ts := httptest.NewServer(NewServer(st, clock, log).Handler())
 	t.Cleanup(ts.Close)

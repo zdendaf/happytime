@@ -1,13 +1,19 @@
+# Varianta pro VPS Centrum (vas-hosting.cz): bez Caddy, HTTPS a doménu řeší panel (nginx).
+# Nahrajte jako docker-compose.yml (ZIP / Git) spolu s .env (BACKEND_IMAGE, PUBLIC_URL).
+# Ověřte v náhledu panelu, co případně zahodí nebo odmítne.
 services:
   backend:
-    # Na serveru se nebuilduje: image se sestaví jinde (build: slouží jen pro lokální build/tag)
+    # Hotová image z Docker Hubu (bez build:), tag nastavte v .env
     image: ${BACKEND_IMAGE:?nastavte BACKEND_IMAGE v .env}
-    build: ../backend
     restart: unless-stopped
     environment:
       DB_PATH: /data/happytime.db
       LISTEN_ADDR: ":8080"
-      PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      PUBLIC_URL: ${PUBLIC_URL:?nastavte PUBLIC_URL v .env, např. https://api.example.cz}
+    # Jediný publikovaný port => panel na něj napojí doménu.
+    # Číslo na hostu přidělí panel sám a naváže ho jen na localhost.
+    ports:
+      - "8080:8080"
     volumes:
       - dbdata:/data
     healthcheck:
@@ -17,23 +23,5 @@ services:
       retries: 3
       start_period: 5s
 
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      DOMAIN: ${DOMAIN:-localhost}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-
 volumes:
   dbdata:
-  caddy_data:
-  caddy_config:

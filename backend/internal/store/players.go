@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -39,4 +40,27 @@ func (s *Store) CreatePlayer(ctx context.Context, p NewPlayer) (int64, error) {
 		return 0, fmt.Errorf("insert player: %w", err)
 	}
 	return res.LastInsertId()
+}
+
+// ErrNotFound značí, že záznam neexistuje.
+var ErrNotFound = errors.New("not found")
+
+// Player je minimální pohled na hráče potřebný pro autentizaci a zachycení.
+type Player struct {
+	ID       int64
+	TzOffset int
+}
+
+// PlayerByTokenHash najde hráče podle hashe tokenu.
+func (s *Store) PlayerByTokenHash(ctx context.Context, tokenHash string) (Player, error) {
+	var p Player
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, tz_offset FROM players WHERE token_hash = ?`, tokenHash).Scan(&p.ID, &p.TzOffset)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Player{}, ErrNotFound
+	}
+	if err != nil {
+		return Player{}, fmt.Errorf("select player: %w", err)
+	}
+	return p, nil
 }

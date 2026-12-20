@@ -20,12 +20,14 @@ type Server struct {
 	store *store.Store
 	clock timesync.Clock
 	log   *slog.Logger
+
+	catchLimiter *rateLimiter
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)
 
 func NewServer(st *store.Store, clock timesync.Clock, log *slog.Logger) *Server {
-	return &Server{store: st, clock: clock, log: log}
+	return &Server{store: st, clock: clock, log: log, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow)}
 }
 
 // Handler vrací kořenový http.Handler s napojeným API.
@@ -44,6 +46,7 @@ func (s *Server) Handler() nethttp.Handler {
 		},
 	})
 	return api.HandlerWithOptions(strict, api.ChiServerOptions{
+		Middlewares: []api.MiddlewareFunc{s.authMiddleware},
 		ErrorHandlerFunc: func(w nethttp.ResponseWriter, r *nethttp.Request, err error) {
 			writeError(w, nethttp.StatusBadRequest, api.InvalidRequest, err.Error())
 		},
@@ -70,15 +73,7 @@ func (s *Server) GetTime(_ context.Context, _ api.GetTimeRequestObject) (api.Get
 	return api.GetTime200JSONResponse{ServerTimeMs: s.clock.Now().UnixMilli()}, nil
 }
 
-// Zatím neimplementováno (kroky 3 a 5) – vrací 501.
-
-func (s *Server) CreateCatch(context.Context, api.CreateCatchRequestObject) (api.CreateCatchResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (s *Server) ListLuckyMinutes(context.Context, api.ListLuckyMinutesRequestObject) (api.ListLuckyMinutesResponseObject, error) {
-	return nil, errNotImplemented
-}
+// Zatím neimplementováno (krok 5) – vrací 501.
 
 func (s *Server) GetLeaderboard(context.Context, api.GetLeaderboardRequestObject) (api.GetLeaderboardResponseObject, error) {
 	return nil, errNotImplemented
