@@ -4,7 +4,7 @@ Stav: návrh k odsouhlasení · Verze: 0.1 · Navazuje na PLAN.md
 
 ## 1. Účel a rozsah
 
-Šťastný čas je hra o všímavosti. Některé minuty dne mají zajímavé číslice (11:11, 12:34, 20:22, 15:00…; za den jich je 143). Aplikace hráče **neupozorňuje**: musí si šťastného času sám všimnout a v tu chvíli klepnout na tlačítko v aplikaci. Server z vlastních hodin zjistí, jaká je u hráče minuta, a pokud je šťastná, připíše body podle vzácnosti vzoru číslic.
+Šťastný čas je hra o všímavosti. Některé minuty dne mají zajímavé číslice (11:11, 12:34, 20:22, 15:00…; za den jich je 143). Aplikace hráče **neupozorňuje**: musí si šťastného času sám všimnout a v tu chvíli klepnout na tlačítko v aplikaci. Server z vlastních hodin zjistí, jaká je u hráče minuta, a pokud je šťastná, připíše body podle vzácnosti vzoru číslic. Kdo povolil přístup k využití telefonu, dostane navíc bonus za to, že telefon před tím nepoužíval.
 
 MVP je tenká kostra přes všechny vrstvy:
 
@@ -25,6 +25,7 @@ MVP je tenká kostra přes všechny vrstvy:
 ## 2. Slovník
 
 - **Šťastná minuta** – minuta lokálního času hráče ve tvaru HH:MM, jejíž číslice splňují některý ze vzorů v sekci 8 (např. `11:11`). Server je odvozuje pravidly, klient seznam nezná.
+- **Usage** – dobrovolně hlášený agregát: počet minut používání telefonu za posledních 60 minut (bez detailů o aplikacích).
 - **Zachycení (catch)** – hráčovo klepnutí na tlačítko v aplikaci v šťastné minutě, přijaté serverem.
 - **Okno minuty** – interval `[HH:MM:00, HH:MM:59]` v časové zóně hráče plus tolerance na latenci.
 - **shareId** – náhodný veřejný identifikátor hráče pro URL, nezávislý na interním ID.
@@ -76,7 +77,7 @@ happytime/
 | B-2 | Token je náhodný (min. 256 bitů), v DB je pouze jeho hash. Autentizace hlavičkou `Authorization: Bearer <token>`. |
 | B-3 | `GET /v1/time` vrací serverový UTC čas v ms. Nevyžaduje autentizaci. |
 | B-4 | Šťastné minuty server odvozuje pravidly z číslic času (sekce 8); seznam se klientům neprozrazuje. |
-| B-5 | `POST /v1/catches` (bez těla) určí podle serverového času a zóny hráče aktuální minutu; je-li šťastná, uloží zachycení se skóre podle vzoru, jinak vrátí 422 `not_lucky_minute`. |
+| B-5 | `POST /v1/catches` určí podle serverového času a zóny hráče aktuální minutu; je-li šťastná, uloží zachycení se skóre podle vzoru (a volitelného bonusu za `usageMinutes` z těla), jinak vrátí 422 `not_lucky_minute`. Záporné `usageMinutes` je 400, hodnota nad 60 se omezí na 60. |
 | B-6 | Zachycení je unikátní na `(player_id, local_date, lucky_minute)`; duplicitu odmítne s 409. |
 | B-7 | Čas klienta se nepoužívá, o minutě rozhoduje pouze serverový čas přijetí. Do tolerance 5 s po skončení minuty se bere v úvahu i předchozí minuta; vyhrává ta s vyšším skóre. |
 | B-8 | `POST /v1/catches` má in-memory rate limit per token (výchozí 10 požadavků/min), při překročení 429 `rate_limited`. Navíc trest za chybná klepnutí (B-13). |
@@ -102,7 +103,8 @@ happytime/
 | A-1 | Při prvním spuštění registrace (přezdívka, hash device ID, časová zóna); token a `shareId` se uloží lokálně. |
 | A-2 | Hlavní obrazovka má tlačítko „Chytit!“; klepnutí zavolá `POST /v1/catches` a zobrazí minutu, vzor a body, nebo důvod zamítnutí (`not_lucky_minute`, `already_caught`, `rate_limited`, `cooldown`). |
 | A-5 | Po chybě s cooldownem je tlačítko neaktivní a ukazuje odpočet; zpráva uvádí penalizaci a kolik chyb zdarma zbývá. |
-| A-3 | Aplikace nezobrazuje seznam šťastných minut ani vlastní hodiny a neposílá notifikace; nepotřebuje žádná zvláštní oprávnění (jen `INTERNET`). |
+| A-3 | Aplikace nezobrazuje seznam šťastných minut ani vlastní hodiny a neposílá notifikace; nepotřebuje žádná povinná oprávnění (jen `INTERNET`). |
+| A-6 | Volitelně hráč povolí `PACKAGE_USAGE_STATS` (deep link do nastavení); při klepnutí aplikace pošle `usageMinutes` za posledních 60 min bez vlastní aplikace. Bez povolení se neposílá nic a násobitel je ×1,0. Posílá se jen agregát, nikdy seznam aplikací. |
 | A-4 | Po návratu do popředí aplikace oznámí serveru aktuální IANA zónu zařízení (`PUT /v1/players/me/timezone`, nejvýše jednou za 24 h). |
 
 Parametry: minSdk 26, Compose, Retrofit klient generovaný `openapi-generator`.
@@ -135,11 +137,11 @@ Všechny chyby `application/json`: `{ "code": "<strojový_kód>", "message": "<l
 
 ### Náčrt `POST /v1/catches`
 
-Požadavek: bez těla (minutu určuje server).
+Požadavek: tělo je volitelné, minutu určuje server. Hráč s povoleným usage pošle `{ "usageMinutes": 8 }`.
 
 Odpověď 201:
 ```json
-{ "score": 100, "luckyMinute": "11:11", "pattern": "repeating", "localDate": "2026-12-19", "receivedAtMs": 1766142660123 }
+{ "score": 150, "baseScore": 100, "usageMultiplier": 1.5, "luckyMinute": "11:11", "pattern": "repeating", "localDate": "2026-12-19", "receivedAtMs": 1766142660123 }
 ```
 
 Odpověď 422 (mimo šťastnou minutu, 4. chyba dne):
@@ -174,7 +176,7 @@ CREATE TABLE catches (
     lucky_minute  TEXT    NOT NULL,        -- "11:11"
     local_date    TEXT    NOT NULL,        -- YYYY-MM-DD v čase hráče
     received_at   INTEGER NOT NULL,        -- serverový UTC čas přijetí (ms)
-    usage_minutes INTEGER,                 -- nepoužívá se (zůstalo z dřívější verze se bonusem za usage)
+    usage_minutes INTEGER,                 -- hlášený agregát, NULL = hráč usage nepovolil
     score         INTEGER NOT NULL,
     UNIQUE (player_id, local_date, lucky_minute)
 );
@@ -212,7 +214,20 @@ Poznámky:
 | `triple` | tři stejné číslice | 20:22, 11:10 | 76 | 30 |
 | `round` | celá hodina | 15:00, 12:00 | 10 | 20 |
 
-Celkem **143 šťastných minut denně**, včetně noci (nikdo nenotifikuje, takže spáč nic neztrácí). Každou minutu lze zachytit nejvýše jednou za den. Žebříček je součet skóre za zvolené období. Body jsou celá čísla a nezávisí na používání telefonu.
+Celkem **143 šťastných minut denně**, včetně noci (nikdo nenotifikuje, takže spáč nic neztrácí). Každou minutu lze zachytit nejvýše jednou za den. Žebříček je součet skóre za zvolené období. Body = základ vzoru × násobitel za nepoužívání telefonu; všechny základy jsou násobky 10, takže výsledek je vždy celé číslo.
+
+### Bonus za nepoužívání telefonu (dobrovolný)
+
+```
+usageMultiplier(usage minut za posledních 60):
+        0–5   → 2.0
+        6–15  → 1.5
+        16–30 → 1.0
+        > 30  → 0.5
+        neznámé (hráč nepovolil) → 1.0
+```
+
+Bonus je jen pro hráče, kteří povolí přístup k využití telefonu; ostatní mají ×1,0 (nejsou penalizováni, jen nezískají bonus ×2). Hráč s hodně používaným telefonem může naopak dostat ×0,5, takže povolení se nevyplatí všem. Vlastní aplikace se do používání nepočítá.
 
 ### Trest za chybné klepnutí (`game.MissCost`)
 
@@ -232,13 +247,13 @@ Během cooldownu server odmítne každé klepnutí, i v šťastné minutě (429 
 ## 9. Anti-cheat a bezpečnost
 
 - Zachycení je platné jen tehdy, když serverové `received_at` spadá do okna minuty v časové zóně hráče + tolerance +5 s. Čas klienta se ignoruje.
-- Klient neposílá žádné údaje o minutě ani o používání telefonu, takže je nelze zfalšovat.
+- Klient neposílá minutu, takže ji nelze zfalšovat. Hlášené `usageMinutes` je nedůvěryhodné (server ho jen omezí na 0–60); zfalšovat lze pouze bonus, a to jen u hráčů, kteří si ho dobrovolně zapnou. Plná verifikace není součástí MVP.
 - Automatizace: rate limit 10 požadavků/min chrání jen API před zahlcením. Mačkání tlačítka naslepo a hádání šťastných minut brzdí trest za chybná klepnutí (cooldown a penalizace, B-13). **Neřeší** skript, který zná pravidla (sekce 8) a volá API jen v šťastných minutách: ten žádnou chybu neudělá. Proti tomu by pomohlo ověření, že volá skutečná aplikace na skutečném zařízení (Play Integrity); mimo rozsah MVP.
 - Token a device ID se v DB ukládají jen jako hash; `shareId` je náhodný a odděluje veřejnou identitu od interního ID.
 - Rate limiting per token na `POST /v1/catches`.
 - Přezdívka: 2–24 znaků, escapování při renderu, základní filtr řídicích znaků.
 - Veřejně se zobrazuje pouze přezdívka, skóre a datum zachycení.
-- Soukromí (GDPR): neukládá se e-mail, jméno ani seznam aplikací; aplikace nečte používání telefonu. Je třeba doplnit stránku se zásadami zpracování dat (před veřejným vydáním).
+- Soukromí (GDPR): neukládá se e-mail, jméno ani seznam aplikací; aplikace čte používání telefonu jen s výslovným svolením hráče a odesílá pouze počet minut (bez seznamu aplikací). Je třeba doplnit stránku se zásadami zpracování dat (před veřejným vydáním).
 
 ## 10. Nefunkční požadavky
 
@@ -306,11 +321,11 @@ Android je až po funkčním backendu záměrně: aplikace se testuje proti reá
 
 | # | Otázka | Návrh / dopad |
 |---|---|---|
-| 1 | Pravidla bodování: vzory číslic. | **Rozhodnuto**: sedm vzorů podle vzácnosti, sekce 8, implementováno v `internal/game`. Bonus za nízké používání telefonu zrušen. |
+| 1 | Pravidla bodování: vzory číslic. | **Rozhodnuto**: sedm vzorů podle vzácnosti, sekce 8, implementováno v `internal/game`. Bonus za nízké používání telefonu je dobrovolný (sekce 8). |
 | 2 | Cílový server: Oracle Always Free (ARM) nebo Debian VPS. | Multi-arch image, neblokuje. |
 | 3 | Doména pro API a web. | Nutná pro TLS a OG URL; blokuje krok 6. |
 | 4 | Šťastná minuta v lokálním čase hráče, nebo globálně v jedné zóně. | **Rozhodnuto**: lokální čas, pevný `tz_offset` z registrace. Změnu zóny řeší otázka 8. |
-| 5 | Okno měření usage. | **Zrušeno**: usage se už nepoužívá. |
+| 5 | Okno měření usage. | **Rozhodnuto**: posledních 60 min před klepnutím; server `usageMinutes` omezí na 60. |
 | 6 | Obnova účtu při přeinstalaci (device hash vs. nový hráč). | Návrh pro MVP: nový hráč, bez obnovy. |
 | 7 | Frekvence šťastných minut za den a jejich seznam. | **Rozhodnuto**: 143 minut denně odvozených pravidly (sekce 8), bez notifikací; rate limit 10/min. Pravidla a body se mění na jednom místě v `internal/game`. |
 | 8 | Změna `tz_offset` po registraci (letní čas, cestování). | **Rozhodnuto a implementováno**: server ukládá IANA zónu hráče (`players.tz_name`) a okno minuty počítá v ní, takže letní čas řeší sám. Klient zónu posílá při registraci (`timeZone`) a při změně přes `PUT /v1/players/me/timezone`; jiná zóna je povolena nejvýše jednou za 24 h (jinak 429 `rate_limited`), stejná zóna je no-op. Starší hráči bez zóny dál používají pevný `tz_offset`, dokud aplikace zónu neoznámí. Android zónu posílá při návratu do popředí. Binárka obsahuje `time/tzdata` (distroless image nemá data zón). |
