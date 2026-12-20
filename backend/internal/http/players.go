@@ -78,6 +78,10 @@ func (s *Server) RegisterPlayer(ctx context.Context, req api.RegisterPlayerReque
 	if err != nil {
 		return nil, err
 	}
+	// Osobní čísla nového hráče; selhání nevadí, vylosují se líně při prvním použití.
+	if _, err := s.store.EnsureSlots(ctx, id, s.clock.Now().UnixMilli(), s.draw); err != nil {
+		s.log.Warn("slot draw at registration failed", "err", err)
+	}
 	return api.RegisterPlayer201JSONResponse{PlayerId: id, Token: token, ShareId: shareID}, nil
 }
 

@@ -22,8 +22,10 @@ const (
 // Catch je úspěšné zachycení, o kterém se píše na Discord.
 type Catch struct {
 	Nickname     string
-	Minute       string // „11:11“
-	PatternLabel string // česky, např. „Samé stejné číslice“
+	Minute       string   // „11:11“
+	PatternLabel string   // česky, např. „Samé stejné číslice“
+	Personal     bool     // osobní číslo hráče (náhodný slot od serveru)
+	Bonuses      []string // označení vrstev, např. „sekunda ×3“, „den ×2“
 	Score        int
 	PageURL      string // veřejná stránka hráče
 }
@@ -123,8 +125,19 @@ var markdownEscaper = strings.NewReplacer(
 // Message sestaví text zprávy. Bez rodu: „získává“ platí pro každého hráče.
 func Message(c Catch) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "🎉 Šťastná minuta **%s** (%s): **%s** získává **%d b.**",
-		c.Minute, c.PatternLabel, markdownEscaper.Replace(c.Nickname), c.Score)
+	what, label := "Šťastná minuta", c.PatternLabel
+	if c.Personal {
+		what, label = "Osobní číslo", ""
+	}
+	if len(c.Bonuses) > 0 {
+		label = strings.Join(append([]string{label}, c.Bonuses...), ", ")
+		label = strings.TrimPrefix(label, ", ")
+	}
+	if label != "" {
+		label = " (" + label + ")"
+	}
+	fmt.Fprintf(&b, "🎉 %s **%s**%s: **%s** získává **%d b.**",
+		what, c.Minute, label, markdownEscaper.Replace(c.Nickname), c.Score)
 	if c.PageURL != "" {
 		b.WriteString("\n" + c.PageURL)
 	}

@@ -21,8 +21,10 @@ type Server struct {
 	log   *slog.Logger
 
 	publicURL       string
+	draw            store.DrawFunc // losování slotů; v testech deterministické
 	catchLimiter    *rateLimiter
 	linkCodeLimiter *rateLimiter    // žádosti o propojovací kód (per hráč)
+	actionLimiter   *rateLimiter    // nové vylosování slotu a smazání účtu (per hráč)
 	linkFails       *failLimiter    // neplatné kódy (per IP a globálně)
 	backdrop        nethttp.Handler // pozadí webu (/bg.jpg); nil = web bez fotky
 	notifier        CatchNotifier   // oznámení o zachycení (Discord); nil = nic se neposílá
@@ -42,8 +44,8 @@ func (s *Server) WithNotifier(n CatchNotifier) *Server {
 var _ api.StrictServerInterface = (*Server)(nil)
 
 func NewServer(st *store.Store, clock timesync.Clock, log *slog.Logger, publicURL string) *Server {
-	return &Server{store: st, clock: clock, log: log, publicURL: publicURL, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow),
-		linkCodeLimiter: newRateLimiter(linkCodeRequests, time.Minute), linkFails: newFailLimiter(linkFailWindow)}
+	return &Server{store: st, clock: clock, log: log, publicURL: publicURL, draw: drawSlot, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow),
+		linkCodeLimiter: newRateLimiter(linkCodeRequests, time.Minute), actionLimiter: newRateLimiter(actionRateLimit, actionRateWindow), linkFails: newFailLimiter(linkFailWindow)}
 }
 
 // WithBackdrop zapne měnící se fotku na pozadí webových stránek.

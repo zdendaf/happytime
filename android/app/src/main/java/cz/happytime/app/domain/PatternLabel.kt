@@ -10,6 +10,7 @@ object PatternLabel {
         "twin" -> "Hodiny = minuty"
         "triple" -> "Tři stejné číslice"
         "round" -> "Celá hodina"
+        "personal" -> "Osobní číslo"
         else -> "Šťastná minuta"
     }
 }

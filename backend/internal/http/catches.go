@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -59,27 +60,30 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		}, nil
 	}
 
-	// Server sám určí, jaká je u hráče minuta; do tolerance po skončení minuty
-	// přichází v úvahu i předchozí. Z kandidátů vyhrává ten s nejvyšším skóre.
+	// Osobní čísla se losují líně při prvním zachycení (nové hráče už při registraci).
+	slots, err := s.store.EnsureSlots(ctx, player.ID, now.UnixMilli(), s.draw)
+	if err != nil {
+		return nil, err
+	}
+
+	// Server sám určí minutu i sekundu; do tolerance po skončení minuty přichází v úvahu
+	// i předchozí minuta (její sekunda je pak 60–64). Z kandidátů vyhrává ten s nejvyšším
+	// počtem bodů (šťastná minuta nebo osobní minuta slotu).
+	nowLocal := now.In(loc)
 	var (
-		best      timesync.Candidate
-		bestScore = -1
-		bestPat   game.Pattern
+		best  *catchOption
+		found bool
 	)
-	for _, c := range candidates {
-		p, ok := game.Classify(c.Minute)
-		if !ok {
-			continue
-		}
-		sc, err := game.Score(p)
+	for i, c := range candidates {
+		opt, ok, err := evaluateCandidate(c, nowLocal.Second()+60*i, slots, now, usage)
 		if err != nil {
 			return nil, err
 		}
-		if sc > bestScore {
-			best, bestScore, bestPat = c, sc, p
+		if ok && (!found || opt.total > best.total) {
+			best, found = &opt, true
 		}
 	}
-	if bestScore < 0 {
+	if !found {
 		miss, err := s.store.RecordMiss(ctx, player.ID, today, now.UnixMilli(), game.MissCost)
 		if err != nil {
 			return nil, err
@@ -93,17 +97,18 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		}, nil
 	}
 
-	score, tenths, err := game.ScoreWithUsage(bestPat, usage)
-	if err != nil {
-		return nil, err
-	}
 	err = s.store.CreateCatch(ctx, store.NewCatch{
 		PlayerID:     player.ID,
-		LuckyMinute:  best.Minute,
-		LocalDate:    best.Date,
+		LuckyMinute:  best.minute,
+		LocalDate:    best.date,
 		ReceivedAtMs: now.UnixMilli(),
 		UsageMinutes: usage,
-		Score:        score,
+		Score:        best.total,
+		Slot:         best.slot,
+		ExactSecond:  nowLocal.Second(),
+		SecondsMult:  float64(best.secMult),
+		DayMult:      float64(best.dayMult),
+		PersonalMult: best.personalMult(),
 	})
 	if errors.Is(err, store.ErrAlreadyCaught) {
 		return api.CreateCatch409JSONResponse{Code: api.AlreadyCaught, Message: "already caught today"}, nil
@@ -115,23 +120,111 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 	if s.notifier != nil {
 		s.notifier.Notify(notify.Catch{
 			Nickname:     player.Nickname,
-			Minute:       best.Minute,
-			PatternLabel: patternLabels[bestPat],
-			Score:        score,
+			Minute:       best.minute,
+			PatternLabel: patternLabels[best.pattern],
+			Personal:     best.slot != nil,
+			Bonuses:      best.bonuses(),
+			Score:        best.total,
 			PageURL:      strings.TrimRight(s.publicURL, "/") + "/p/" + url.PathEscape(player.ShareID),
 		})
 	}
 
-	d, _ := time.Parse("2006-01-02", best.Date)
-	return api.CreateCatch201JSONResponse{
-		Score:           score,
-		BaseScore:       bestScore,
-		UsageMultiplier: float32(tenths) / 10,
-		LuckyMinute:     best.Minute,
-		Pattern:         api.CatchResultPattern(bestPat),
-		LocalDate:       openapi_types.Date{Time: d},
-		ReceivedAtMs:    now.UnixMilli(),
-	}, nil
+	d, _ := time.Parse("2006-01-02", best.date)
+	res := api.CreateCatch201JSONResponse{
+		Score:             best.total,
+		BaseScore:         best.base,
+		UsageMultiplier:   float32(best.usageTenths) / 10,
+		LuckyMinute:       best.minute,
+		Pattern:           api.CatchResultPattern(best.pattern),
+		LocalDate:         openapi_types.Date{Time: d},
+		ReceivedAtMs:      now.UnixMilli(),
+		SecondsMultiplier: float32(best.secMult),
+		ExactSecond:       nowLocal.Format("15:04:05"),
+		DayMultiplier:     float32(best.dayMult),
+		Slot:              best.slot,
+	}
+	if best.dayReason != "" {
+		r := string(best.dayReason)
+		res.DayReason = &r
+	}
+	if pm := best.personalMult(); pm != nil {
+		f := float32(*pm)
+		res.PersonalMultiplier = &f
+	}
+	return res, nil
+}
+
+// catchOption je vyhodnocené zachycení jedné kandidátní minuty.
+type catchOption struct {
+	minute, date string
+	pattern      game.Pattern
+	base         int
+	secMult      int
+	secPattern   game.SecondPattern
+	dayMult      int
+	dayReason    game.DayReason
+	slot         *int // osobní minuta; nil u šťastné
+	personalTens int  // osobní násobek v desetinách (10 u šťastné minuty)
+	usageTenths  int
+	total        int
+}
+
+// personalMult vrací osobní násobek k uložení; nil u šťastné minuty.
+func (o catchOption) personalMult() *float64 {
+	if o.slot == nil {
+		return nil
+	}
+	f := float64(o.personalTens) / 10
+	return &f
+}
+
+// bonuses vrací označení vrstev pro oznámení (jen násobky nad ×1).
+func (o catchOption) bonuses() []string {
+	var out []string
+	if o.slot != nil && o.personalTens > 10 {
+		out = append(out, "osobní ×"+formatMult(float64(o.personalTens)/10))
+	}
+	if o.secMult > 1 {
+		out = append(out, fmt.Sprintf("sekunda ×%d", o.secMult))
+	}
+	if o.dayMult > 1 {
+		out = append(out, fmt.Sprintf("den ×%d", o.dayMult))
+	}
+	return out
+}
+
+// evaluateCandidate vyhodnotí minutu kandidáta: šťastná minuta, osobní minuta slotu, nebo nic.
+// sec je určená sekunda od začátku minuty kandidáta (0–64).
+func evaluateCandidate(c timesync.Candidate, sec int, slots []store.Slot, now time.Time, usage *int) (catchOption, bool, error) {
+	usageTenths, err := game.UsageMultiplierTenths(usage)
+	if err != nil {
+		return catchOption{}, false, err
+	}
+	dayMult, dayReason := game.DayMultiplier(c.Date, c.Minute)
+	o := catchOption{minute: c.Minute, date: c.Date, dayMult: dayMult, dayReason: dayReason, usageTenths: usageTenths, personalTens: 10}
+
+	if p, ok := game.Classify(c.Minute); ok {
+		base, err := game.Score(p)
+		if err != nil {
+			return catchOption{}, false, err
+		}
+		o.pattern, o.base = p, base
+		o.secMult, o.secPattern, _ = game.SecondsMultiplier(c.Minute, sec)
+		o.total = game.Total(base, o.secMult, dayMult, 10, usageTenths)
+		return o, true, nil
+	}
+	for _, sl := range slots {
+		if game.SlotMinute(sl.SecondOfDay) != c.Minute {
+			continue
+		}
+		n := sl.Slot
+		o.pattern, o.base, o.slot = game.Personal, game.PersonalBase, &n
+		o.personalTens = game.PersonalMultiplierTenths(time.Duration(now.UnixMilli()-sl.SinceMs) * time.Millisecond)
+		o.secMult = game.PersonalSecondsMultiplier(sl.SecondOfDay%60, sec)
+		o.total = game.Total(o.base, o.secMult, dayMult, o.personalTens, usageTenths)
+		return o, true, nil
+	}
+	return catchOption{}, false, nil
 }
 
 // secondsUntil vrací počet celých sekund (zaokrouhleno nahoru) od now do okamžiku untilMs.

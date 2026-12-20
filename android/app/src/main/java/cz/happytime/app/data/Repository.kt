@@ -76,6 +76,29 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
     suspend fun catchNow(usageMinutes: Int?): Outcome<CatchResult> =
         call { api.createCatch(CreateCatchRequest(usageMinutes)) }
 
+    /** Osobní čísla hráče. */
+    suspend fun slots(): Outcome<PlayerSlots> = call { api.getSlots() }
+
+    /** Nové vylosování jednoho slotu. */
+    suspend fun reroll(slot: Int): Outcome<PlayerSlot> = call { api.rerollSlot(slot) }
+
+    /** Šťastné dny roku; výsledek se drží v paměti (seznam se mění nejvýš s nasazením serveru). */
+    suspend fun luckyDays(year: Int): Outcome<List<LuckyDay>> {
+        luckyDaysCache[year]?.let { return Outcome.Ok(it) }
+        val res = call { api.getLuckyDays(year) }
+        if (res is Outcome.Ok) luckyDaysCache[year] = res.value
+        return res
+    }
+
+    /** Smaže účet na serveru; po úspěchu zapomene účet i na tomto zařízení. */
+    suspend fun deleteAccount(): Outcome<Unit> {
+        val res = callNoBody { api.deletePlayer() }
+        if (res is Outcome.Ok) prefs.clear()
+        return res
+    }
+
+    private val luckyDaysCache = mutableMapOf<Int, List<LuckyDay>>()
+
     private suspend fun callNoBody(block: suspend () -> retrofit2.Response<Unit>): Outcome<Unit> = try {
         val r = block()
         if (r.isSuccessful) {

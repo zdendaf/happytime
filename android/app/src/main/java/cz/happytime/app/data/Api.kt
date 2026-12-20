@@ -10,8 +10,12 @@ import okhttp3.OkHttpClient
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Path
+import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 
 // DTO podle api/openapi.yaml (ručně, drží se kontraktu; generování z OpenAPI zatím není zapojeno).
@@ -43,7 +47,32 @@ data class CatchResult(
     val pattern: String,
     val localDate: String,
     val receivedAtMs: Long,
+    // Vrstvy 2.0 (aditivní, starý server je neposílá). `pattern` je text: kromě vzorů
+    // minut může být i "personal" (osobní číslo).
+    val secondsMultiplier: Double = 1.0,
+    val exactSecond: String? = null,
+    val dayMultiplier: Double = 1.0,
+    val dayReason: String? = null,
+    val personalMultiplier: Double? = null,
+    val slot: Int? = null,
 )
+
+/** Osobní číslo hráče: náhodný čas `HH:MM:SS` od serveru (místní čas hráče). */
+@Serializable
+data class PlayerSlot(
+    val slot: Int,
+    val time: String,
+    val sinceMs: Long,
+    val multiplier: Double,
+    val claimedToday: Boolean,
+)
+
+@Serializable
+data class PlayerSlots(val slots: List<PlayerSlot>, val rerollAvailable: Boolean)
+
+/** Šťastný den roku (`date` je `YYYY-MM-DD`). */
+@Serializable
+data class LuckyDay(val date: String, val multiplier: Double, val reason: String)
 
 @Serializable
 data class LinkCode(val code: String, val expiresInSec: Int)
@@ -82,6 +111,22 @@ interface HappyTimeApi {
     /** Server sám určí aktuální minutu hráče; klient posílá jen volitelný agregát používání telefonu. */
     @POST("v1/catches")
     suspend fun createCatch(@Body body: CreateCatchRequest): Response<CatchResult>
+
+    /** Tři osobní čísla hráče (server je při prvním dotazu vylosuje). */
+    @GET("v1/players/me/slots")
+    suspend fun getSlots(): Response<PlayerSlots>
+
+    /** Nové vylosování slotu (jedno za lokální den; jinak 429 `reroll_limit`). */
+    @POST("v1/players/me/slots/{slot}/reroll")
+    suspend fun rerollSlot(@Path("slot") slot: Int): Response<PlayerSlot>
+
+    /** Šťastné dny roku (veřejné, cachovatelné). */
+    @GET("v1/lucky-days")
+    suspend fun getLuckyDays(@Query("year") year: Int): Response<List<LuckyDay>>
+
+    /** Smaže účet a všechna data hráče (nevratné). */
+    @DELETE("v1/players/me")
+    suspend fun deletePlayer(): Response<Unit>
 }
 
 object ApiFactory {

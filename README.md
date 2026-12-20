@@ -62,11 +62,23 @@ Některé celé hodiny patří do vyššího vzoru: 01:00 až 10:00 a 20:00 jsou
 
 **Příklad:** v 11:11 klepneš s bonusem za klid ×1,5 → 100 × 1,5 = **150 b.**
 
+## Bonusové vrstvy
+
+Body se počítají jako `základ × sekunda × den × telefon` (násobky se násobí, zaokrouhluje se jednou na konci). Bez bonusu hraješ jako dřív.
+
+- **Šťastná sekunda.** Uvnitř šťastné minuty násobí body i okamžik klepnutí: **×3** pro samé stejné číslice (11:11:11), **×2** pro dvojice (11:22:33), zrcadlo, „hodiny = minuty = sekundy“ (07:07:07), celou hodinu (15:00:00) a řadu (01:23:45, 12:34:56). Celkem 184 šťastných sekund denně. Sekundu určuje server a platí tolerance ±1 sekunda.
+- **Šťastný den.** Celý den ×2: datum `DD = MM` (1.1., 2.2., … 12.12.), zrcadlové datum (10.1., 20.2., 30.3., 1.10., 21.12.; 11.11. už je mezi stejnými) a státní svátky a Štědrý den (1.5., 8.5., 5.7., 6.7., 28.9., 28.10., 17.11., 24.–26.12.). Když se minuta rovná datu (v 12:12 dne 12.12.), je násobek **×3**. Aplikace ukazuje pruh „Dnes ×2“, seznam dnů vrací `GET /v1/lucky-days`.
+- **Moje čísla.** Každý hráč dostane od serveru **3 náhodné osobní časy** (např. 07:42:18). Klepnutí v takové minutě se nepočítá jako chyba, ale dá **30 b.** × násobek podle toho, jak dlouho číslo držíš (+0,1 za každý týden, nejvýš ×3,0) a ×2, trefíš-li přesnou sekundu. Každé číslo lze zachytit jednou denně. Číslo si nevybíráš a nezadáváš: jednou za den ho můžeš nechat vylosovat znovu, ale přijdeš o nasbíraný násobek.
+
+## Soukromí
+
+Hra nesbírá osobní údaje: žádný e-mail ani jméno, jen přezdívku, hash zařízení, časovou zónu a časy zachycení. [Zásady ochrany osobních údajů](https://happytime.napric-webai.cz/privacy) jsou i v aplikaci. Účet a všechna data smažeš v aplikaci (Nastavení, „Smazat účet“).
+
 ## Pro vývojáře
 
 Monorepo: Go backend (`backend/`), Android aplikace v Kotlinu a Compose (`android/`), OpenAPI kontrakt (`api/openapi.yaml`) a nasazení v Dockeru (`deploy/`).
 
-- Specifikace a pravidla hry: [MAIN.md](MAIN.md)
+- Specifikace a pravidla hry: [MAIN.md](MAIN.md), rozšíření 2.0 (sekundy, dny, osobní čísla, soukromí): [SPEC-2.0.md](SPEC-2.0.md)
 - Sestavení a spuštění aplikace: [android/README.md](android/README.md)
 - Backend lokálně:
 

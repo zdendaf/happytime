@@ -6,7 +6,14 @@
 <p>Zachycení: {{.Catches}}</p>
 {{if .HasLast}}<p class="muted">Poslední: {{.LastMinute}} dne {{.LastDate}} ({{.LastScore}} b.)</p>{{end}}
 </section>
-<section class="card hist">
+{{if .Slots}}<section class="card hist">
+<h2>Osobní čísla</h2>
+<ol>
+{{range .Slots}}<li><div class="what"><strong>{{.Time}}</strong></div><div class="delta">×{{.Mult}}</div></li>
+{{end}}</ol>
+<p class="muted pad" style="padding-top:.25rem">Náhodné časy od serveru. Čím déle hráč číslo drží, tím víc bodů za něj dostane.</p>
+</section>
+{{end}}<section class="card hist">
 <h2>Historie</h2>
 {{if .History}}
 <ol>

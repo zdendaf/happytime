@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	nethttp "net/http"
 	"net/url"
 	"strings"
@@ -52,8 +53,15 @@ type historyRow struct {
 	Penalty bool
 }
 
+// slotRow je osobní číslo na stránce hráče.
+type slotRow struct {
+	Time string // „07:42:18“
+	Mult string // „1,8“
+}
+
 type playerPage struct {
 	pageMeta
+	Slots      []slotRow
 	Nickname   string
 	TotalScore int
 	Catches    int
@@ -76,6 +84,12 @@ var patternLabels = map[game.Pattern]string{
 	game.Twin:       "Hodiny = minuty",
 	game.Triple:     "Tři stejné číslice",
 	game.Round:      "Celá hodina",
+	game.Personal:   "Osobní číslo",
+}
+
+// formatMult formátuje násobek česky: 2 → „2“, 1,8 → „1,8“.
+func formatMult(f float64) string {
+	return strings.Replace(strings.TrimSuffix(fmt.Sprintf("%.1f", f), ".0"), ".", ",", 1)
 }
 
 func historyRows(items []store.HistoryItem, loc *time.Location) []historyRow {
@@ -93,15 +107,47 @@ func historyRows(items []store.HistoryItem, loc *time.Location) []historyRow {
 			continue
 		}
 		r := historyRow{When: when, Title: it.LuckyMinute, Points: fmt.Sprintf("+%d", it.Score)}
-		if p, ok := game.Classify(it.LuckyMinute); ok {
+		base := 0
+		if it.CatchKind == "personal" {
+			r.Title = it.LuckyMinute + " – " + patternLabels[game.Personal]
+			base = game.PersonalBase
+		} else if p, ok := game.Classify(it.LuckyMinute); ok {
 			r.Title = it.LuckyMinute + " – " + patternLabels[p]
-			if base, err := game.Score(p); err == nil && base != it.Score && base > 0 {
-				r.Detail = fmt.Sprintf("základ %d × %s", base, strings.Replace(fmt.Sprintf("%.1f", float64(it.Score)/float64(base)), ".", ",", 1))
-			}
+			base, _ = game.Score(p)
 		}
+		r.Detail = breakdown(it, base)
 		rows = append(rows, r)
 	}
 	return rows
+}
+
+// breakdown vrací rozpis bodů „základ 100 × sekunda 2 × den 2 × telefon 1,5“; prázdný,
+// pokud žádná vrstva nezměnila základ. Násobek za telefon se dopočítá z uložených bodů.
+func breakdown(it store.HistoryItem, base int) string {
+	if base <= 0 {
+		return ""
+	}
+	sec, day, pers := max(it.SecondsMult, 1), max(it.DayMult, 1), 1.0
+	if it.PersonalMult > 0 {
+		pers = it.PersonalMult
+	}
+	parts := []string{fmt.Sprintf("základ %d", base)}
+	if pers != 1 {
+		parts = append(parts, "osobní "+formatMult(pers))
+	}
+	if sec != 1 {
+		parts = append(parts, "sekunda "+formatMult(sec))
+	}
+	if day != 1 {
+		parts = append(parts, "den "+formatMult(day))
+	}
+	if usage := math.Round(float64(it.Score)/(float64(base)*sec*day*pers)*2) / 2; usage > 0 && usage != 1 {
+		parts = append(parts, "telefon "+formatMult(usage))
+	}
+	if len(parts) == 1 {
+		return ""
+	}
+	return strings.Join(parts, " × ")
 }
 
 func (s *Server) meta(title, desc, path string) pageMeta {
@@ -169,6 +215,18 @@ func (s *Server) GetPlayerPage(ctx context.Context, req api.GetPlayerPageRequest
 	if ps.Last != nil {
 		data.HasLast, data.LastMinute, data.LastDate, data.LastScore = true, ps.Last.LuckyMinute, ps.Last.LocalDate, ps.Last.Score
 	}
+	slots, err := s.store.Slots(ctx, ps.ID)
+	if err != nil {
+		return nil, err
+	}
+	nowMs := s.clock.Now().UnixMilli()
+	for _, sl := range slots {
+		age := time.Duration(nowMs-sl.SinceMs) * time.Millisecond
+		data.Slots = append(data.Slots, slotRow{
+			Time: game.SlotClock(sl.SecondOfDay),
+			Mult: formatMult(float64(game.PersonalMultiplierTenths(age)) / 10),
+		})
+	}
 	items, more, err := s.store.PlayerHistory(ctx, ps.ID, historyLimit)
 	if err != nil {
 		return nil, err
@@ -180,6 +238,16 @@ func (s *Server) GetPlayerPage(ctx context.Context, req api.GetPlayerPageRequest
 	}
 	body, n := htmlBody(b)
 	return api.GetPlayerPage200TexthtmlResponse{Body: body, ContentLength: n}, nil
+}
+
+func (s *Server) GetPrivacyPage(_ context.Context, _ api.GetPrivacyPageRequestObject) (api.GetPrivacyPageResponseObject, error) {
+	b, err := render("privacy.html", s.meta("Happytime – zásady ochrany osobních údajů",
+		"Jaké údaje hra Happytime zpracovává, proč a jak je smazat.", "/privacy"))
+	if err != nil {
+		return nil, err
+	}
+	body, n := htmlBody(b)
+	return api.GetPrivacyPage200TexthtmlResponse{Body: body, ContentLength: n}, nil
 }
 
 var ogPNG = renderOGImage()
@@ -194,7 +262,7 @@ func securityHeaders(next nethttp.Handler) nethttp.Handler {
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
-		if r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/p/") {
+		if r.URL.Path == "/" || r.URL.Path == "/privacy" || strings.HasPrefix(r.URL.Path, "/p/") {
 			h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 			h.Set("Referrer-Policy", "no-referrer")
 		}

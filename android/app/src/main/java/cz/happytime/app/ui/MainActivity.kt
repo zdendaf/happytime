@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
@@ -56,14 +57,19 @@ import cz.happytime.app.HappyTimeApp
 import cz.happytime.app.data.CatchResult
 import cz.happytime.app.data.Outcome
 import cz.happytime.app.data.LinkCode
+import cz.happytime.app.data.LuckyDay
+import cz.happytime.app.data.PlayerSlots
 import cz.happytime.app.domain.CatchMessages
 import cz.happytime.app.domain.LinkMessages
 import cz.happytime.app.domain.PatternLabel
+import cz.happytime.app.domain.SlotMessages
 import cz.happytime.app.usage.UsageReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.LocalTime
 
 class MainActivity : ComponentActivity() {
     /** Zvýší se v onResume, aby se po návratu do aplikace znovu ověřila časová zóna. */
@@ -78,7 +84,14 @@ class MainActivity : ComponentActivity() {
                 var registered by remember { mutableStateOf(app.prefs.isRegistered) }
                 var notice by remember { mutableStateOf<String?>(null) }
                 if (registered) {
-                    HomeScreen(app, resumeTick) {
+                    HomeScreen(
+                        app, resumeTick,
+                        onAccountDeleted = {
+                            // Repository.deleteAccount už zapomnělo účet na zařízení.
+                            notice = "Účet byl smazán."
+                            registered = false
+                        },
+                    ) {
                         // Token přestal platit (typicky: účet se přenesl na jiné zařízení).
                         app.prefs.clear()
                         notice = "Účet byl přenesen na jiné zařízení nebo přestal platit. Zaregistruj se znovu nebo zadej propojovací kód."
@@ -183,6 +196,7 @@ private fun RegisterScreen(app: HappyTimeApp, notice: String?, onDone: () -> Uni
                 }
             },
         ) { Text(if (busy) "Registruji…" else "Začít hrát") }
+        PrivacyLink()
         }
 
         GlassCard(Modifier.fillMaxWidth()) {
@@ -250,7 +264,7 @@ private fun describeFailure(r: Outcome.Fail): String = when (r.code) {
 }
 
 @Composable
-private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onSignedOut: () -> Unit) {
+private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () -> Unit, onSignedOut: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
@@ -259,6 +273,8 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onSignedOut: () -> Un
     // Cooldown po chybných klepnutích: konec v elapsedRealtime, aby ho nerozhodilo přestavení hodin.
     var lockedUntil by remember { mutableLongStateOf(0L) }
     var remainingSec by remember { mutableIntStateOf(0) }
+    // Zvýší se po zachycení, aby se karta osobních čísel načetla znovu (stav „zachyceno dnes“).
+    var catchTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(lockedUntil) {
         while (true) {
@@ -287,6 +303,8 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onSignedOut: () -> Un
             GlassCard(Modifier.fillMaxWidth()) { Text(it, color = MaterialTheme.colorScheme.error) }
         }
 
+        LuckyDayBanner(app, resumeTick)
+
         GlassCard(Modifier.fillMaxWidth()) {
             Text("Všimni si šťastného času a klepni. Nápověda nebude.", color = Soft)
             Spacer(Modifier.height(16.dp))
@@ -301,7 +319,10 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onSignedOut: () -> Un
                         // Volitelný bonus: počet minut používání telefonu za poslední hodinu (bez oprávnění null).
                         val usage = withContext(Dispatchers.Default) { UsageReader.minutesInLastHour(context) }
                         last = when (val r = app.repository.catchNow(usage)) {
-                            is Outcome.Ok -> TapResult.Caught(r.value)
+                            is Outcome.Ok -> {
+                                catchTick++
+                                TapResult.Caught(r.value)
+                            }
                             is Outcome.Fail -> {
                                 if (r.code == "unauthorized") onSignedOut()
                                 val wait = r.retryAfterSec ?: 0
@@ -323,12 +344,17 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onSignedOut: () -> Un
 
             when (val l = last) {
                 is TapResult.Caught -> {
+                    val r = l.result
                     Spacer(Modifier.height(16.dp))
-                    Text("Chyceno! ${l.result.luckyMinute}", style = MaterialTheme.typography.titleLarge)
+                    Text("Chyceno! ${r.luckyMinute}", style = MaterialTheme.typography.titleLarge)
+                    val label = PatternLabel.of(r.pattern) + (r.slot?.let { " $it" } ?: "")
                     Text(
-                        "${PatternLabel.of(l.result.pattern)}: ${CatchMessages.points(l.result.baseScore, l.result.usageMultiplier, l.result.score)}",
+                        "$label: ${CatchMessages.points(r.baseScore, r.usageMultiplier, r.score, r.secondsMultiplier, r.dayMultiplier, r.personalMultiplier)}",
                         color = Soft,
                     )
+                    if (r.secondsMultiplier > 1.0 && r.exactSecond != null) {
+                        Text("Šťastná sekunda ${r.exactSecond} ${CatchMessages.factor(r.secondsMultiplier)}", color = Soft)
+                    }
                 }
                 is TapResult.Missed -> {
                     Spacer(Modifier.height(16.dp))
@@ -337,6 +363,8 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onSignedOut: () -> Un
                 null -> {}
             }
         }
+
+        SlotsCard(app, resumeTick + catchTick, onSignedOut)
 
         // Dobrovolný bonus za nepoužívání telefonu; stav oprávnění se čte znovu po návratu z nastavení.
         val usageGranted = remember(resumeTick) { UsageReader.hasAccess(context) }
@@ -363,6 +391,8 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onSignedOut: () -> Un
         }
 
         LinkDeviceCard(app, onSignedOut)
+
+        SettingsCard(app, onAccountDeleted, onSignedOut)
 
         val shareUrl = BuildConfig.API_BASE_URL + "p/" + app.prefs.shareId
         GlassCard(Modifier.fillMaxWidth()) {
@@ -447,5 +477,154 @@ private fun LinkDeviceCard(app: HappyTimeApp, onSignedOut: () -> Unit) {
                 color = Soft,
             )
         }
+    }
+}
+
+/** Pruh šťastného dne („Dnes ×2 (12.12.)“), vyhodnocený v zóně zařízení podle seznamu ze serveru. */
+@Composable
+private fun LuckyDayBanner(app: HappyTimeApp, resumeTick: Int) {
+    var banner by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(resumeTick) {
+        val today = LocalDate.now()
+        val days: List<LuckyDay> = (app.repository.luckyDays(today.year) as? Outcome.Ok)?.value ?: emptyList()
+        banner = SlotMessages.luckyDayBanner(days, today)
+    }
+    banner?.let {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text(it, style = MaterialTheme.typography.titleMedium, color = Ink)
+            Text("Šťastný den násobí všechna zachycení.", style = MaterialTheme.typography.bodySmall, color = Soft)
+        }
+    }
+}
+
+/** Karta „Moje čísla“: tři osobní čísla od serveru, jejich násobky a nové vylosování. */
+@Composable
+private fun SlotsCard(app: HappyTimeApp, refreshKey: Int, onSignedOut: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<PlayerSlots?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var confirmSlot by remember { mutableStateOf<Int?>(null) }
+    var now by remember { mutableStateOf(LocalTime.now()) }
+
+    LaunchedEffect(refreshKey) {
+        when (val r = app.repository.slots()) {
+            is Outcome.Ok -> data = r.value
+            is Outcome.Fail -> if (r.code == "unauthorized") onSignedOut()
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalTime.now()
+            delay(1000)
+        }
+    }
+
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text("Moje čísla", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Tři náhodné časy od serveru. Klepni v takové minutě a dostaneš body navíc; čím déle číslo držíš, tím větší násobek.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Soft,
+        )
+        val d = data
+        if (d == null) {
+            Text("Načítám…", color = Soft, modifier = Modifier.padding(top = 8.dp))
+        } else {
+            d.slots.forEach { sl ->
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(SlotMessages.line(sl.time, sl.multiplier), style = MaterialTheme.typography.titleMedium)
+                        Text(SlotMessages.status(sl.claimedToday, sl.time, now), style = MaterialTheme.typography.bodySmall, color = Soft)
+                    }
+                    OutlinedButton(enabled = d.rerollAvailable && !busy, onClick = { confirmSlot = sl.slot }) {
+                        Text("Vylosovat nové")
+                    }
+                }
+            }
+            Text(SlotMessages.rerollInfo(d.rerollAvailable), style = MaterialTheme.typography.bodySmall, color = Soft, modifier = Modifier.padding(top = 12.dp))
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+    }
+
+    val slotToReroll = confirmSlot
+    val current = data?.slots?.firstOrNull { it.slot == slotToReroll }
+    if (slotToReroll != null && current != null) {
+        AlertDialog(
+            onDismissRequest = { confirmSlot = null },
+            title = { Text("Vylosovat nové číslo?") },
+            text = { Text(SlotMessages.rerollConfirm(current.multiplier)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSlot = null
+                    busy = true
+                    error = null
+                    scope.launch {
+                        when (val r = app.repository.reroll(slotToReroll)) {
+                            is Outcome.Ok -> (app.repository.slots() as? Outcome.Ok)?.let { data = it.value }
+                            is Outcome.Fail -> {
+                                if (r.code == "unauthorized") onSignedOut()
+                                error = SlotMessages.rerollFailure(r.code)
+                            }
+                        }
+                        busy = false
+                    }
+                }) { Text("Vylosovat") }
+            },
+            dismissButton = { TextButton(onClick = { confirmSlot = null }) { Text("Zrušit") } },
+        )
+    }
+}
+
+@Composable
+private fun PrivacyLink() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    TextButton(onClick = {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.API_BASE_URL + "privacy")))
+    }) { Text("Zásady ochrany osobních údajů") }
+}
+
+/** Nastavení: zásady ochrany osobních údajů a smazání účtu (s potvrzením). */
+@Composable
+private fun SettingsCard(app: HappyTimeApp, onAccountDeleted: () -> Unit, onSignedOut: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var confirm by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text("Nastavení", style = MaterialTheme.typography.titleMedium)
+        PrivacyLink()
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        OutlinedButton(enabled = !busy, onClick = { confirm = true }) {
+            Text("Smazat účet", color = MaterialTheme.colorScheme.error)
+        }
+    }
+
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Smazat účet?") },
+            text = { Text("Smaže se přezdívka, všechna zachycení, body a osobní čísla, veřejná stránka přestane existovat. Nelze to vrátit.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    busy = true
+                    error = null
+                    scope.launch {
+                        when (val r = app.repository.deleteAccount()) {
+                            is Outcome.Ok -> onAccountDeleted()
+                            is Outcome.Fail -> {
+                                if (r.code == "unauthorized") onSignedOut()
+                                else error = if (r.code == "network") "Nepodařilo se spojit se serverem." else "Smazání se nepovedlo."
+                            }
+                        }
+                        busy = false
+                    }
+                }) { Text("Smazat", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Zrušit") } },
+        )
     }
 }

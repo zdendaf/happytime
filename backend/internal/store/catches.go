@@ -21,14 +21,45 @@ type NewCatch struct {
 	ReceivedAtMs int64
 	UsageMinutes *int // volitelný agregát; nil = hráč usage nepovolil
 	Score        int
+
+	// Vrstvy 2.0. Slot != nil značí osobní minutu (kind = 'personal').
+	Slot         *int
+	ExactSecond  int // sekunda v minutě 0–59, kterou určil server
+	SecondsMult  float64
+	DayMult      float64
+	PersonalMult *float64
 }
 
-// CreateCatch uloží zachycení; při duplicitě vrací ErrAlreadyCaught.
+// CreateCatch uloží zachycení; při duplicitě vrací ErrAlreadyCaught. Slot, který hráč
+// dnes už zachytil, nelze zachytit znovu ani po novém vylosování.
 func (s *Store) CreateCatch(ctx context.Context, c NewCatch) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO catches (player_id, lucky_minute, local_date, received_at, usage_minutes, score)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		c.PlayerID, c.LuckyMinute, c.LocalDate, c.ReceivedAtMs, c.UsageMinutes, c.Score)
+	kind := "lucky"
+	if c.Slot != nil {
+		kind = "personal"
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin catch tx: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // po commitu je rollback no-op
+
+	if c.Slot != nil {
+		var n int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM catches WHERE player_id = ? AND local_date = ? AND kind = 'personal' AND slot = ?`,
+			c.PlayerID, c.LocalDate, *c.Slot).Scan(&n); err != nil {
+			return fmt.Errorf("check claimed slot: %w", err)
+		}
+		if n > 0 {
+			return ErrAlreadyCaught
+		}
+	}
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO catches (player_id, lucky_minute, local_date, received_at, usage_minutes, score,
+		                      kind, slot, exact_second, seconds_mult, day_mult, personal_mult)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.PlayerID, c.LuckyMinute, c.LocalDate, c.ReceivedAtMs, c.UsageMinutes, c.Score,
+		kind, c.Slot, c.ExactSecond, c.SecondsMult, c.DayMult, c.PersonalMult)
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE &&
@@ -36,6 +67,9 @@ func (s *Store) CreateCatch(ctx context.Context, c NewCatch) error {
 			return ErrAlreadyCaught
 		}
 		return fmt.Errorf("insert catch: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit catch: %w", err)
 	}
 	return nil
 }

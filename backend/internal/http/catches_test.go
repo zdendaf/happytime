@@ -17,7 +17,8 @@ import (
 	"github.com/zdendaf/happytime/backend/internal/store"
 )
 
-var t1111 = time.Date(2026, 12, 19, 11, 11, 0, 0, time.UTC)
+// t1111 je 11:11:30: sekunda 30 není šťastná, takže vrstva sekund body nemění.
+var t1111 = time.Date(2026, 12, 19, 11, 11, 30, 0, time.UTC)
 
 // register vytvoří hráče a vrátí jeho token.
 func register(t *testing.T, ts *httptest.Server, deviceByte string, tz int) string {
@@ -142,7 +143,7 @@ func TestCreateCatchScoreByPattern(t *testing.T) {
 		{"15:00", "15:00", "round", 20},
 	} {
 		at, _ := time.Parse("15:04", tc.at)
-		ts := newTestServerWithClock(t, fixedClock(time.Date(2026, 12, 19, at.Hour(), at.Minute(), 10, 0, time.UTC)))
+		ts := newTestServerWithClock(t, fixedClock(time.Date(2026, 12, 19, at.Hour(), at.Minute(), 30, 0, time.UTC)))
 		tok := register(t, ts, string(rune('0'+i))+"1", 0)
 		resp, out := postCatch(t, ts, tok)
 		var got catchBody

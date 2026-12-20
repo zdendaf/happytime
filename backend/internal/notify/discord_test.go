@@ -20,6 +20,21 @@ func TestMessage(t *testing.T) {
 	}
 }
 
+func TestMessageLayers(t *testing.T) {
+	got := Message(Catch{Nickname: "Eva", Minute: "11:11", PatternLabel: "Samé stejné číslice", Bonuses: []string{"sekunda ×3", "den ×2"}, Score: 600})
+	if want := "🎉 Šťastná minuta **11:11** (Samé stejné číslice, sekunda ×3, den ×2): **Eva** získává **600 b.**"; got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+	got = Message(Catch{Nickname: "Eva", Minute: "07:42", Personal: true, Bonuses: []string{"osobní ×1,8"}, Score: 54})
+	if want := "🎉 Osobní číslo **07:42** (osobní ×1,8): **Eva** získává **54 b.**"; got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+	got = Message(Catch{Nickname: "Eva", Minute: "07:42", Personal: true, Score: 30})
+	if want := "🎉 Osobní číslo **07:42**: **Eva** získává **30 b.**"; got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
 func TestValidateWebhookURL(t *testing.T) {
 	ok := []string{
 		"https://discord.com/api/webhooks/1/abc",

@@ -1,0 +1,279 @@
+package game
+
+// Vrstvy Šťastného času 2.0 (SPEC-2.0.md): šťastné sekundy, šťastné dny a osobní čísla.
+// Všechny násobky se násobí a zaokrouhluje se jednou na konci (Total).
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+)
+
+// Personal je hodnota `pattern` u zachycení osobní minuty (slotu).
+const Personal Pattern = "personal"
+
+// PersonalBase je základ bodů za osobní minutu.
+const PersonalBase = 30
+
+// --- Sekundy ---
+
+// SecondPattern je vzor šťastné sekundy HH:MM:SS (nad šesti číslicemi).
+type SecondPattern string
+
+const (
+	SecRepeating  SecondPattern = "repeating"  // všech 6 číslic stejných: 11:11:11
+	SecTwin       SecondPattern = "twin"       // HH = MM = SS: 07:07:07
+	SecPalindrome SecondPattern = "palindrome" // d1d2d3 = d6d5d4
+	SecPairs      SecondPattern = "pairs"      // aabbcc: 11:22:33
+	SecRound      SecondPattern = "round"      // MM = SS = 00: 15:00:00
+	SecSequence   SecondPattern = "sequence"   // souvislá řada o kroku +1: 01:23:45
+)
+
+// secondOrder určuje přednost při shodě víc pravidel; secondMultipliers jsou násobky
+// (výchozí hodnoty, ladí se jen tady). Při shodě platí nejvyšší násobek.
+var (
+	secondOrder       = []SecondPattern{SecRepeating, SecTwin, SecPalindrome, SecPairs, SecRound, SecSequence}
+	secondMultipliers = map[SecondPattern]int{
+		SecRepeating:  3,
+		SecTwin:       2,
+		SecPalindrome: 2,
+		SecPairs:      2,
+		SecRound:      2,
+		SecSequence:   2,
+	}
+)
+
+// SecondTolerance je tolerance (v sekundách) kolem šťastné sekundy na každou stranu.
+const SecondTolerance = 1
+
+// ClassifySecond vrací vzor sekundy "HH:MM:SS"; ok je false, pokud sekunda není šťastná.
+// Sekundová vrstva platí jen uvnitř šťastné minuty.
+func ClassifySecond(clock string) (p SecondPattern, ok bool) {
+	if len(clock) != 8 || clock[2] != ':' || clock[5] != ':' {
+		return "", false
+	}
+	if _, err := time.Parse("15:04:05", clock); err != nil {
+		return "", false
+	}
+	if _, lucky := Classify(clock[:5]); !lucky {
+		return "", false
+	}
+	d := [6]int{
+		int(clock[0] - '0'), int(clock[1] - '0'), int(clock[3] - '0'),
+		int(clock[4] - '0'), int(clock[6] - '0'), int(clock[7] - '0'),
+	}
+	for _, p := range secondOrder {
+		if matchesSecond(p, d) {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+func matchesSecond(p SecondPattern, d [6]int) bool {
+	switch p {
+	case SecRepeating:
+		for _, x := range d[1:] {
+			if x != d[0] {
+				return false
+			}
+		}
+		return true
+	case SecTwin:
+		return d[0] == d[2] && d[1] == d[3] && d[2] == d[4] && d[3] == d[5]
+	case SecPalindrome:
+		return d[0] == d[5] && d[1] == d[4] && d[2] == d[3]
+	case SecPairs:
+		return d[0] == d[1] && d[2] == d[3] && d[4] == d[5]
+	case SecRound:
+		return d[2] == 0 && d[3] == 0 && d[4] == 0 && d[5] == 0
+	case SecSequence:
+		for i := 1; i < 6; i++ {
+			if d[i]-d[i-1] != 1 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// LuckySeconds vrací všechny šťastné sekundy dne ("HH:MM:SS") ve vzestupném pořadí.
+func LuckySeconds() []string {
+	var out []string
+	for h := 0; h < 24; h++ {
+		for m := 0; m < 60; m++ {
+			for s := 0; s < 60; s++ {
+				c := fmt.Sprintf("%02d:%02d:%02d", h, m, s)
+				if _, ok := ClassifySecond(c); ok {
+					out = append(out, c)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// SecondsMultiplier vrací násobek za sekundu pro minutu "HH:MM" a určenou sekundu sec
+// (sekundy od začátku minuty; 0–59, v toleranci po konci minuty i 60–64). Bonus získá
+// okamžik v toleranci ±SecondTolerance od šťastné sekundy S téže minuty; překrývají-li se
+// okna dvou sekund, platí vyšší násobek. Bez šťastné sekundy 1.
+func SecondsMultiplier(minute string, sec int) (mult int, p SecondPattern, ok bool) {
+	mult = 1
+	for s := max(sec-SecondTolerance, 0); s <= min(sec+SecondTolerance, 59); s++ {
+		sp, lucky := ClassifySecond(fmt.Sprintf("%s:%02d", minute, s))
+		if lucky && secondMultipliers[sp] > mult {
+			mult, p, ok = secondMultipliers[sp], sp, true
+		}
+	}
+	return mult, p, ok
+}
+
+// --- Šťastné dny ---
+
+// DayReason je důvod násobku dne (shodné s enum v API).
+type DayReason string
+
+const (
+	DaySameDigits    DayReason = "same_digits"     // DD = MM
+	DayPalindrome    DayReason = "palindrome"      // DDMM je palindrom
+	DayHoliday       DayReason = "holiday"         // státní svátek, Štědrý den
+	DayDateTimeMatch DayReason = "date_time_match" // HH:MM šťastné minuty = DD:MM data
+)
+
+// Násobky dne.
+const (
+	DayMultiplierBasic     = 2
+	DayMultiplierTimeMatch = 3
+)
+
+// holidays jsou státní svátky a Štědrý den jako {měsíc, den}; změny platí od dalšího nasazení.
+var holidays = map[[2]int]bool{
+	{1, 1}: true, {5, 1}: true, {5, 8}: true, {7, 5}: true, {7, 6}: true, {9, 28}: true,
+	{10, 28}: true, {11, 17}: true, {12, 24}: true, {12, 25}: true, {12, 26}: true,
+}
+
+// DayMultiplier vrací násobek dne pro lokální datum "YYYY-MM-DD" a zachycenou minutu
+// "HH:MM" (prázdná = bez minuty). Platí nejvyšší jeden násobek. Shoda data a času
+// (×3) nahrazuje ×2 a týká se jen šťastné minuty. Neplatné datum dává ×1.
+func DayMultiplier(date, minute string) (mult int, reason DayReason) {
+	d, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return 1, ""
+	}
+	return dayMultiplier(d, minute)
+}
+
+func dayMultiplier(d time.Time, minute string) (int, DayReason) {
+	day, month := d.Day(), int(d.Month())
+	if minute != "" {
+		if _, lucky := Classify(minute); lucky && minute == fmt.Sprintf("%02d:%02d", day, month) {
+			return DayMultiplierTimeMatch, DayDateTimeMatch
+		}
+	}
+	switch ddmm := fmt.Sprintf("%02d%02d", day, month); {
+	case day == month:
+		return DayMultiplierBasic, DaySameDigits
+	case ddmm[0] == ddmm[3] && ddmm[1] == ddmm[2]:
+		return DayMultiplierBasic, DayPalindrome
+	case holidays[[2]int{month, day}]:
+		return DayMultiplierBasic, DayHoliday
+	}
+	return 1, ""
+}
+
+// LuckyDay je šťastný den roku (bez shody data a času, ta závisí na minutě).
+type LuckyDay struct {
+	Date       string
+	Multiplier int
+	Reason     DayReason
+}
+
+// LuckyDays vrací šťastné dny roku year ve vzestupném pořadí.
+func LuckyDays(year int) []LuckyDay {
+	var out []LuckyDay
+	for d := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC); d.Year() == year; d = d.AddDate(0, 0, 1) {
+		if m, r := dayMultiplier(d, ""); m > 1 {
+			out = append(out, LuckyDay{Date: d.Format("2006-01-02"), Multiplier: m, Reason: r})
+		}
+	}
+	return out
+}
+
+// --- Osobní čísla (sloty) ---
+
+const (
+	SlotCount         = 3
+	slotFromMinute    = 6 * 60 // sloty se losují od 6:00:00 do 23:59:59
+	slotWeek          = 7 * 24 * time.Hour
+	personalMaxTenths = 30 // strop ×3,0
+)
+
+// PersonalMultiplierTenths vrací osobní násobek slotu v desetinách:
+// min(3,0; 1,0 + 0,1 × týdnů), kde týdnů = floor(stáří / 7 dní).
+func PersonalMultiplierTenths(age time.Duration) int {
+	if age < 0 {
+		age = 0
+	}
+	return int(min(int64(10)+int64(age/slotWeek), personalMaxTenths))
+}
+
+// PersonalSecondsMultiplier vrací ×2, pokud určená sekunda sec (od začátku minuty slotu)
+// leží v toleranci ±SecondTolerance od přesné sekundy slotu slotSec, jinak ×1.
+func PersonalSecondsMultiplier(slotSec, sec int) int {
+	if sec >= slotSec-SecondTolerance && sec <= slotSec+SecondTolerance {
+		return 2
+	}
+	return 1
+}
+
+// SlotMinute vrací minutu slotu "HH:MM" z jeho sekundy dne.
+func SlotMinute(secondOfDay int) string {
+	return fmt.Sprintf("%02d:%02d", secondOfDay/3600, secondOfDay%3600/60)
+}
+
+// SlotClock vrací čas slotu "HH:MM:SS" z jeho sekundy dne.
+func SlotClock(secondOfDay int) string {
+	return fmt.Sprintf("%02d:%02d:%02d", secondOfDay/3600, secondOfDay%3600/60, secondOfDay%60)
+}
+
+// MinuteOfDay vrací minutu dne (0–1439) z "HH:MM" nebo false.
+func MinuteOfDay(minute string) (int, bool) {
+	if len(minute) != 5 || minute[2] != ':' {
+		return 0, false
+	}
+	h, err1 := strconv.Atoi(minute[:2])
+	m, err2 := strconv.Atoi(minute[3:])
+	if err1 != nil || err2 != nil || h > 23 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
+}
+
+// DrawSlot rovnoměrně vylosuje sekundu dne slotu (6:00:00–23:59:59) v minutě, která není
+// šťastná a není v taken (klíč = minuta dne). intn(n) vrací náhodné číslo z [0, n).
+// ok je false, pokud už nezbývá žádná minuta.
+func DrawSlot(intn func(n int) int, taken map[int]bool) (secondOfDay int, ok bool) {
+	var minutes []int
+	for m := slotFromMinute; m < 24*60; m++ {
+		if taken[m] {
+			continue
+		}
+		if _, lucky := Classify(fmt.Sprintf("%02d:%02d", m/60, m%60)); !lucky {
+			minutes = append(minutes, m)
+		}
+	}
+	if len(minutes) == 0 {
+		return 0, false
+	}
+	return minutes[intn(len(minutes))]*60 + intn(60), true
+}
+
+// --- Body celkem ---
+
+// Total vrací výsledné body = round(base × sec × day × personal × usage). Osobní
+// a usage násobek jsou v desetinách (běžná minuta má personalTenths = 10), takže
+// se počítá celočíselně a zaokrouhluje jednou na konci (0,5 nahoru).
+func Total(base, secMult, dayMult, personalTenths, usageTenths int) int {
+	return (base*secMult*dayMult*personalTenths*usageTenths + 50) / 100
+}

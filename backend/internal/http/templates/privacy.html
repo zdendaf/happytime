@@ -1,0 +1,38 @@
+{{template "head" .}}
+<a class="back" href="/">← Žebříček</a>
+<section class="card pad prose">
+<h1 style="margin:0 0 .5rem;font-weight:600">Zásady ochrany osobních údajů</h1>
+<p class="muted">Hra Happytime (Šťastný čas) je soukromý nekomerční projekt bez vkladu a bez cen.</p>
+
+<h2>Správce a kontakt</h2>
+<p>Správcem údajů je provozovatel hry Zdeněk Filipec. S dotazy a žádostmi o výkon práv se obracej na <a href="https://github.com/zdendaf/happytime/issues" rel="noopener">GitHub projektu</a>.</p>
+
+<h2>Jaké údaje zpracováváme</h2>
+<ul>
+<li><strong>Přezdívka</strong>, kterou si zvolíš. Je veřejná (žebříček, stránka hráče).</li>
+<li><strong>Zařízení</strong>: pouze otisk (hash) identifikátoru zařízení, aby šel účet přenést a nešel zřídit dvakrát. Identifikátor samotný server nezná.</li>
+<li><strong>Přihlašovací token</strong>: ukládá se pouze jeho hash.</li>
+<li><strong>Časová zóna</strong> zařízení (kvůli určení šťastné minuty ve tvém čase).</li>
+<li><strong>Zachycení a chybná klepnutí</strong>: čas (serverový), minuta, získané body, případné penalizace. Veřejná je historie zachycení, body a penalizace na stránce hráče.</li>
+<li><strong>Údaj o používání telefonu</strong>: jen počet minut za poslední hodinu, a jen pokud to v aplikaci výslovně povolíš. Seznam aplikací se nečte ani neposílá.</li>
+<li><strong>Osobní čísla</strong> jsou náhodné časy, které přiděluje server. Nejsou to tvoje osobní údaje a hra tě nikdy nežádá o datum narození, telefon ani jiný volný údaj.</li>
+</ul>
+<p>Neukládáme e-mail, jméno, polohu ani seznam aplikací. Adresy klientů se pro omezení pokusů o propojení zařízení drží jen v paměti serveru.</p>
+
+<h2>Účel a právní základ</h2>
+<p>Údaje slouží výhradně k provozu hry: ověření zachycení, výpočet bodů, žebříček, veřejná stránka hráče a ochrana proti zneužití. Právním základem je plnění služby, kterou jsi si zvolil(a) používáním hry, a oprávněný zájem správce na jejím bezpečném provozu. Údaj o používání telefonu zpracováváme na základě tvého souhlasu, který můžeš kdykoli odvolat v nastavení systému.</p>
+
+<h2>Doba uložení</h2>
+<p>Údaje uchováváme, dokud účet nesmažeš. Smazáním účtu v aplikaci se okamžitě odstraní hráč a všechna jeho data. Kopie v pravidelných zálohách databáze zanikají jejich postupnou obměnou.</p>
+
+<h2>Příjemci</h2>
+<ul>
+<li><strong>Hostingový server</strong>, na kterém hra běží.</li>
+<li><strong>Discord</strong>: do komunitního kanálu se posílá oznámení o zachycení, tedy přezdívka a veřejné údaje o zachycení (minuta, vzor, body, odkaz na stránku hráče). Nic dalšího.</li>
+</ul>
+<p>Údaje nepředáváme k reklamním ani jiným účelům.</p>
+
+<h2>Tvoje práva</h2>
+<p>Máš právo na přístup k údajům, jejich opravu, výmaz, omezení zpracování a vznést námitku; většina z toho je dostupná přímo v aplikaci. <strong>Účet a všechna data smažeš v aplikaci v Nastavení, tlačítkem „Smazat účet“.</strong> Máš také právo podat stížnost u Úřadu pro ochranu osobních údajů (<a href="https://uoou.gov.cz" rel="noopener">uoou.gov.cz</a>).</p>
+</section>
+{{template "foot"}}

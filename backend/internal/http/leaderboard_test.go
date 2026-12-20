@@ -50,7 +50,7 @@ func catch(t *testing.T, base, tok string) {
 }
 
 func TestLeaderboardRankingAndPeriods(t *testing.T) {
-	clock := &testClock{t: time.Date(2026, 12, 1, 11, 11, 0, 0, time.UTC)}
+	clock := &testClock{t: time.Date(2026, 12, 1, 11, 11, 30, 0, time.UTC)}
 	ts := newTestServerWithClock(t, clock)
 	alice := registerNamed(t, ts.URL, "aa", "alice")
 	bob := registerNamed(t, ts.URL, "bb", "bob")
@@ -61,11 +61,11 @@ func TestLeaderboardRankingAndPeriods(t *testing.T) {
 	catch(t, ts.URL, bob)
 
 	// o 5 dní později 12:34 (postupka = 80 b.): bob
-	clock.t = time.Date(2026, 12, 6, 12, 34, 0, 0, time.UTC)
+	clock.t = time.Date(2026, 12, 6, 12, 34, 30, 0, time.UTC)
 	catch(t, ts.URL, bob)
 
 	// o dalších 10 dní později 22:22 (100 b.): alice
-	clock.t = time.Date(2026, 12, 16, 22, 22, 0, 0, time.UTC)
+	clock.t = time.Date(2026, 12, 16, 22, 22, 30, 0, time.UTC)
 	catch(t, ts.URL, alice)
 
 	// all: alice 200 (2), bob 180 (2)
@@ -102,7 +102,7 @@ func TestLeaderboardRankingAndPeriods(t *testing.T) {
 }
 
 func TestLeaderboardTieBreakAndPaging(t *testing.T) {
-	clock := &testClock{t: time.Date(2026, 12, 19, 11, 11, 0, 0, time.UTC)}
+	clock := &testClock{t: t1111}
 	ts := newTestServerWithClock(t, clock)
 	var toks []string
 	for i, id := range []string{"aa", "bb", "cc"} {

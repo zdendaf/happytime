@@ -11,9 +11,30 @@ object CatchMessages {
     /** Násobitel s desetinnou čárkou, např. 1,5. */
     fun multiplier(m: Double): String = "%.1f".format(java.util.Locale("cs"), m)
 
-    /** Řádek s body: bez bonusu „+80 b.“, jinak rozpis „80 b. × 1,5 = 120 b.“. */
-    fun points(baseScore: Int, usageMultiplier: Double, score: Int): String =
-        if (usageMultiplier == 1.0) "+$score b." else "$baseScore b. × ${multiplier(usageMultiplier)} = $score b."
+    /** Násobek s ×: celé číslo bez desetinné čárky („×2“), jinak „×1,8“. */
+    fun factor(m: Double): String = "×" + multiplier(m).removeSuffix(",0")
+
+    /**
+     * Řádek s body: bez násobků „+80 b.“, jinak rozpis všech vrstev nad ×1, např.
+     * „100 b. × sekunda 3 × den 2 × telefon 1,5 = 900 b.“. Osobní násobek jen u osobní minuty.
+     */
+    fun points(
+        baseScore: Int,
+        usageMultiplier: Double,
+        score: Int,
+        secondsMultiplier: Double = 1.0,
+        dayMultiplier: Double = 1.0,
+        personalMultiplier: Double? = null,
+    ): String {
+        val parts = listOf(
+            "osobní" to (personalMultiplier ?: 1.0),
+            "sekunda" to secondsMultiplier,
+            "den" to dayMultiplier,
+            "telefon" to usageMultiplier,
+        ).filter { it.second != 1.0 }
+        if (parts.isEmpty()) return "+$score b."
+        return "$baseScore b." + parts.joinToString("") { " × ${it.first} ${multiplier(it.second).removeSuffix(",0")}" } + " = $score b."
+    }
 
     /** Klepnutí mimo šťastnou minutu: podle trestu buď varování, nebo penalizace s cooldownem. */
     fun missed(penalty: Int, freeMissesLeft: Int, retryAfterSec: Int): String {

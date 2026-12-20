@@ -18,31 +18,34 @@ import (
 
 // Defines values for CatchResultPattern.
 const (
-	Pairs      CatchResultPattern = "pairs"
-	Palindrome CatchResultPattern = "palindrome"
-	Repeating  CatchResultPattern = "repeating"
-	Round      CatchResultPattern = "round"
-	Sequence   CatchResultPattern = "sequence"
-	Triple     CatchResultPattern = "triple"
-	Twin       CatchResultPattern = "twin"
+	CatchResultPatternPairs      CatchResultPattern = "pairs"
+	CatchResultPatternPalindrome CatchResultPattern = "palindrome"
+	CatchResultPatternPersonal   CatchResultPattern = "personal"
+	CatchResultPatternRepeating  CatchResultPattern = "repeating"
+	CatchResultPatternRound      CatchResultPattern = "round"
+	CatchResultPatternSequence   CatchResultPattern = "sequence"
+	CatchResultPatternTriple     CatchResultPattern = "triple"
+	CatchResultPatternTwin       CatchResultPattern = "twin"
 )
 
 // Valid indicates whether the value is a known member of the CatchResultPattern enum.
 func (e CatchResultPattern) Valid() bool {
 	switch e {
-	case Pairs:
+	case CatchResultPatternPairs:
 		return true
-	case Palindrome:
+	case CatchResultPatternPalindrome:
 		return true
-	case Repeating:
+	case CatchResultPatternPersonal:
 		return true
-	case Round:
+	case CatchResultPatternRepeating:
 		return true
-	case Sequence:
+	case CatchResultPatternRound:
 		return true
-	case Triple:
+	case CatchResultPatternSequence:
 		return true
-	case Twin:
+	case CatchResultPatternTriple:
+		return true
+	case CatchResultPatternTwin:
 		return true
 	default:
 		return false
@@ -58,6 +61,7 @@ const (
 	InvalidRequest   ErrorCode = "invalid_request"
 	NotLuckyMinute   ErrorCode = "not_lucky_minute"
 	RateLimited      ErrorCode = "rate_limited"
+	RerollLimit      ErrorCode = "reroll_limit"
 	Unauthorized     ErrorCode = "unauthorized"
 	Unavailable      ErrorCode = "unavailable"
 )
@@ -78,6 +82,8 @@ func (e ErrorCode) Valid() bool {
 	case NotLuckyMinute:
 		return true
 	case RateLimited:
+		return true
+	case RerollLimit:
 		return true
 	case Unauthorized:
 		return true
@@ -124,27 +130,74 @@ func (e LeaderboardPeriod) Valid() bool {
 	}
 }
 
+// Defines values for LuckyDayReason.
+const (
+	LuckyDayReasonHoliday    LuckyDayReason = "holiday"
+	LuckyDayReasonPalindrome LuckyDayReason = "palindrome"
+	LuckyDayReasonSameDigits LuckyDayReason = "same_digits"
+)
+
+// Valid indicates whether the value is a known member of the LuckyDayReason enum.
+func (e LuckyDayReason) Valid() bool {
+	switch e {
+	case LuckyDayReasonHoliday:
+		return true
+	case LuckyDayReasonPalindrome:
+		return true
+	case LuckyDayReasonSameDigits:
+		return true
+	default:
+		return false
+	}
+}
+
 // CatchResult defines model for CatchResult.
 type CatchResult struct {
-	// BaseScore Body za vzor bez bonusu.
+	// BaseScore Body za vzor bez bonusu (u osobní minuty 30).
 	BaseScore int `json:"baseScore"`
+
+	// DayMultiplier Násobek za šťastný den (1, 2 nebo 3).
+	DayMultiplier float32 `json:"dayMultiplier"`
+
+	// DayReason `same_digits`, `palindrome`, `holiday` nebo `date_time_match`; chybí při násobku 1.
+	DayReason *string `json:"dayReason"`
+
+	// ExactSecond Čas `HH:MM:SS`, který určil server (v zóně hráče). Klientovi se nevěří.
+	//
+	// Example: 11:11:11
+	ExactSecond string `json:"exactSecond"`
 
 	// LocalDate Datum v časové zóně hráče.
 	LocalDate openapi_types.Date `json:"localDate"`
 
-	// LuckyMinute Example: 11:11
+	// LuckyMinute Zachycená minuta; u osobní minuty minuta slotu.
+	//
+	// Example: 11:11
 	LuckyMinute string `json:"luckyMinute"`
 
 	// Pattern Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
 	// repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
-	// pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20).
+	// pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20),
+	// personal (osobní číslo hráče, základ 30 b.). Klient hodnotu bere jako text:
+	// časem mohou přibýt další.
 	Pattern CatchResultPattern `json:"pattern"`
+
+	// PersonalMultiplier Osobní násobek slotu (1,0–3,0); jen u `pattern = personal`.
+	PersonalMultiplier *float32 `json:"personalMultiplier"`
 
 	// ReceivedAtMs Serverový UTC čas přijetí (ms).
 	ReceivedAtMs int64 `json:"receivedAtMs"`
 
-	// Score Body za zachycení = baseScore × usageMultiplier.
+	// Score Body za zachycení = round(baseScore × secondsMultiplier × dayMultiplier × usageMultiplier);
+	// u osobní minuty round(baseScore × personalMultiplier × secondsMultiplier × dayMultiplier × usageMultiplier).
+	// Zaokrouhluje se jednou na konci.
 	Score int `json:"score"`
+
+	// SecondsMultiplier Násobek za šťastnou sekundu (1, 2 nebo 3).
+	SecondsMultiplier float32 `json:"secondsMultiplier"`
+
+	// Slot Číslo slotu (1–3); jen u osobní minuty.
+	Slot *int `json:"slot"`
 
 	// UsageMultiplier Násobitel za nepoužívání telefonu (0,5 / 1,0 / 1,5 / 2,0); 1,0 bez údaje o používání.
 	UsageMultiplier float32 `json:"usageMultiplier"`
@@ -152,7 +205,9 @@ type CatchResult struct {
 
 // CatchResultPattern Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
 // repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
-// pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20).
+// pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20),
+// personal (osobní číslo hráče, základ 30 b.). Klient hodnotu bere jako text:
+// časem mohou přibýt další.
 type CatchResultPattern string
 
 // CooldownError defines model for CooldownError.
@@ -245,6 +300,16 @@ type LinkResult struct {
 	Token string `json:"token"`
 }
 
+// LuckyDay defines model for LuckyDay.
+type LuckyDay struct {
+	Date       openapi_types.Date `json:"date"`
+	Multiplier float32            `json:"multiplier"`
+	Reason     LuckyDayReason     `json:"reason"`
+}
+
+// LuckyDayReason defines model for LuckyDay.Reason.
+type LuckyDayReason string
+
 // MissError defines model for MissError.
 type MissError struct {
 	// Code Vždy `not_lucky_minute`.
@@ -259,6 +324,31 @@ type MissError struct {
 
 	// RetryAfterSec Za kolik sekund lze znovu klepnout (0 = hned).
 	RetryAfterSec int `json:"retryAfterSec"`
+}
+
+// PlayerSlot defines model for PlayerSlot.
+type PlayerSlot struct {
+	// ClaimedToday Zda byl slot dnes (v lokálním dni hráče) už zachycen.
+	ClaimedToday bool `json:"claimedToday"`
+
+	// Multiplier Aktuální osobní násobek, 1,0 až 3,0 (+0,1 za každý celý týden).
+	Multiplier float32 `json:"multiplier"`
+
+	// SinceMs Okamžik přidělení nebo posledního nového vylosování (unix ms, UTC); od něj roste násobek.
+	SinceMs int64 `json:"sinceMs"`
+	Slot    int   `json:"slot"`
+
+	// Time Osobní čas `HH:MM:SS` v místním čase hráče.
+	//
+	// Example: 07:42:18
+	Time string `json:"time"`
+}
+
+// PlayerSlots defines model for PlayerSlots.
+type PlayerSlots struct {
+	// RerollAvailable Zda je dnes ještě k dispozici nové vylosování (jedno za lokální den).
+	RerollAvailable bool         `json:"rerollAvailable"`
+	Slots           []PlayerSlot `json:"slots"`
 }
 
 // RegisterPlayerRequest defines model for RegisterPlayerRequest.
@@ -314,6 +404,11 @@ type GetLeaderboardParams struct {
 	Offset *int               `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetLuckyDaysParams defines parameters for GetLuckyDays.
+type GetLuckyDaysParams struct {
+	Year *int `form:"year,omitempty" json:"year,omitempty"`
+}
+
 // CreateCatchJSONRequestBody defines body for CreateCatch for application/json ContentType.
 type CreateCatchJSONRequestBody = CreateCatchRequest
 
@@ -340,21 +435,36 @@ type ServerInterface interface {
 	// GetPlayerPage HTML stránka hráče s OG tagy
 	// (GET /p/{shareId})
 	GetPlayerPage(w http.ResponseWriter, r *http.Request, shareId string)
+	// GetPrivacyPage Zásady ochrany osobních údajů
+	// (GET /privacy)
+	GetPrivacyPage(w http.ResponseWriter, r *http.Request)
 	// CreateCatch Zachycení šťastné minuty
 	// (POST /v1/catches)
 	CreateCatch(w http.ResponseWriter, r *http.Request)
 	// GetLeaderboard JSON žebříček
 	// (GET /v1/leaderboard)
 	GetLeaderboard(w http.ResponseWriter, r *http.Request, params GetLeaderboardParams)
+	// GetLuckyDays Šťastné dny roku
+	// (GET /v1/lucky-days)
+	GetLuckyDays(w http.ResponseWriter, r *http.Request, params GetLuckyDaysParams)
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(w http.ResponseWriter, r *http.Request)
 	// LinkDevice Přenos existujícího účtu na toto zařízení
 	// (POST /v1/players/link)
 	LinkDevice(w http.ResponseWriter, r *http.Request)
+	// DeletePlayer Smazání účtu
+	// (DELETE /v1/players/me)
+	DeletePlayer(w http.ResponseWriter, r *http.Request)
 	// CreateLinkCode Propojovací kód pro přenos účtu na jiné zařízení
 	// (POST /v1/players/me/link-code)
 	CreateLinkCode(w http.ResponseWriter, r *http.Request)
+	// GetPlayerSlots Osobní čísla hráče
+	// (GET /v1/players/me/slots)
+	GetPlayerSlots(w http.ResponseWriter, r *http.Request)
+	// RerollSlot Nové vylosování osobního čísla
+	// (POST /v1/players/me/slots/{slot}/reroll)
+	RerollSlot(w http.ResponseWriter, r *http.Request, slot int)
 	// SetPlayerTimeZone Nastavení časové zóny hráče
 	// (PUT /v1/players/me/timezone)
 	SetPlayerTimeZone(w http.ResponseWriter, r *http.Request)
@@ -390,6 +500,12 @@ func (_ Unimplemented) GetPlayerPage(w http.ResponseWriter, r *http.Request, sha
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetPrivacyPage Zásady ochrany osobních údajů
+// (GET /privacy)
+func (_ Unimplemented) GetPrivacyPage(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // CreateCatch Zachycení šťastné minuty
 // (POST /v1/catches)
 func (_ Unimplemented) CreateCatch(w http.ResponseWriter, r *http.Request) {
@@ -399,6 +515,12 @@ func (_ Unimplemented) CreateCatch(w http.ResponseWriter, r *http.Request) {
 // GetLeaderboard JSON žebříček
 // (GET /v1/leaderboard)
 func (_ Unimplemented) GetLeaderboard(w http.ResponseWriter, r *http.Request, params GetLeaderboardParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetLuckyDays Šťastné dny roku
+// (GET /v1/lucky-days)
+func (_ Unimplemented) GetLuckyDays(w http.ResponseWriter, r *http.Request, params GetLuckyDaysParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -414,9 +536,27 @@ func (_ Unimplemented) LinkDevice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeletePlayer Smazání účtu
+// (DELETE /v1/players/me)
+func (_ Unimplemented) DeletePlayer(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // CreateLinkCode Propojovací kód pro přenos účtu na jiné zařízení
 // (POST /v1/players/me/link-code)
 func (_ Unimplemented) CreateLinkCode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPlayerSlots Osobní čísla hráče
+// (GET /v1/players/me/slots)
+func (_ Unimplemented) GetPlayerSlots(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RerollSlot Nové vylosování osobního čísla
+// (POST /v1/players/me/slots/{slot}/reroll)
+func (_ Unimplemented) RerollSlot(w http.ResponseWriter, r *http.Request, slot int) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -509,6 +649,20 @@ func (siw *ServerInterfaceWrapper) GetPlayerPage(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetPrivacyPage operation middleware
+func (siw *ServerInterfaceWrapper) GetPrivacyPage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPrivacyPage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateCatch operation middleware
 func (siw *ServerInterfaceWrapper) CreateCatch(w http.ResponseWriter, r *http.Request) {
 
@@ -582,6 +736,39 @@ func (siw *ServerInterfaceWrapper) GetLeaderboard(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetLuckyDays operation middleware
+func (siw *ServerInterfaceWrapper) GetLuckyDays(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLuckyDaysParams
+
+	// ------------- Optional query parameter "year" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "year", r.URL.Query(), &params.Year, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "year"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "year", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLuckyDays(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RegisterPlayer operation middleware
 func (siw *ServerInterfaceWrapper) RegisterPlayer(w http.ResponseWriter, r *http.Request) {
 
@@ -610,11 +797,65 @@ func (siw *ServerInterfaceWrapper) LinkDevice(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// DeletePlayer operation middleware
+func (siw *ServerInterfaceWrapper) DeletePlayer(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePlayer(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateLinkCode operation middleware
 func (siw *ServerInterfaceWrapper) CreateLinkCode(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateLinkCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlayerSlots operation middleware
+func (siw *ServerInterfaceWrapper) GetPlayerSlots(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlayerSlots(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RerollSlot operation middleware
+func (siw *ServerInterfaceWrapper) RerollSlot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slot" -------------
+	var slot int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slot", chi.URLParam(r, "slot"), &slot, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slot", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RerollSlot(w, r, slot)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -779,6 +1020,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v1/players/link", wrapper.LinkDevice)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/players/me", wrapper.DeletePlayer)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/players/me/slots", wrapper.GetPlayerSlots)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/players/me/slots/{slot}/reroll", wrapper.RerollSlot)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/lucky-days", wrapper.GetLuckyDays)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/v1/players/me/timezone", wrapper.SetPlayerTimeZone)
 	})
 	r.Group(func(r chi.Router) {
@@ -792,6 +1045,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/", wrapper.GetLeaderboardPage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/privacy", wrapper.GetPrivacyPage)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/og.png", wrapper.GetOgImage)
@@ -942,6 +1198,33 @@ func (response GetPlayerPage404TexthtmlResponse) VisitGetPlayerPageResponse(w ht
 	return err
 }
 
+type GetPrivacyPageRequestObject struct {
+}
+
+type GetPrivacyPageResponseObject interface {
+	VisitGetPrivacyPageResponse(w http.ResponseWriter) error
+}
+
+type GetPrivacyPage200TexthtmlResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetPrivacyPage200TexthtmlResponse) VisitGetPrivacyPageResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/html")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
 type CreateCatchRequestObject struct {
 	Body *CreateCatchJSONRequestBody
 }
@@ -1084,6 +1367,58 @@ func (response GetLeaderboard401JSONResponse) VisitGetLeaderboardResponse(w http
 	return err
 }
 
+type GetLuckyDaysRequestObject struct {
+	Params GetLuckyDaysParams
+}
+
+type GetLuckyDaysResponseObject interface {
+	VisitGetLuckyDaysResponse(w http.ResponseWriter) error
+}
+
+type GetLuckyDays200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type GetLuckyDays200JSONResponse struct {
+	Body    []LuckyDay
+	Headers GetLuckyDays200ResponseHeaders
+}
+
+func (response GetLuckyDays200JSONResponse) VisitGetLuckyDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLuckyDays400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetLuckyDays400JSONResponse) VisitGetLuckyDaysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RegisterPlayerRequestObject struct {
 	Body *RegisterPlayerJSONRequestBody
 }
@@ -1198,6 +1533,49 @@ func (response LinkDevice429JSONResponse) VisitLinkDeviceResponse(w http.Respons
 	return err
 }
 
+type DeletePlayerRequestObject struct {
+}
+
+type DeletePlayerResponseObject interface {
+	VisitDeletePlayerResponse(w http.ResponseWriter) error
+}
+
+type DeletePlayer204Response struct {
+}
+
+func (response DeletePlayer204Response) VisitDeletePlayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePlayer401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeletePlayer401JSONResponse) VisitDeletePlayerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePlayer429JSONResponse Error
+
+func (response DeletePlayer429JSONResponse) VisitDeletePlayerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateLinkCodeRequestObject struct {
 }
 
@@ -1236,6 +1614,105 @@ func (response CreateLinkCode401JSONResponse) VisitCreateLinkCodeResponse(w http
 type CreateLinkCode429JSONResponse CooldownError
 
 func (response CreateLinkCode429JSONResponse) VisitCreateLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlayerSlotsRequestObject struct {
+}
+
+type GetPlayerSlotsResponseObject interface {
+	VisitGetPlayerSlotsResponse(w http.ResponseWriter) error
+}
+
+type GetPlayerSlots200JSONResponse PlayerSlots
+
+func (response GetPlayerSlots200JSONResponse) VisitGetPlayerSlotsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlayerSlots401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetPlayerSlots401JSONResponse) VisitGetPlayerSlotsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerollSlotRequestObject struct {
+	Slot int `json:"slot"`
+}
+
+type RerollSlotResponseObject interface {
+	VisitRerollSlotResponse(w http.ResponseWriter) error
+}
+
+type RerollSlot200JSONResponse PlayerSlot
+
+func (response RerollSlot200JSONResponse) VisitRerollSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerollSlot401JSONResponse struct{ ErrorJSONResponse }
+
+func (response RerollSlot401JSONResponse) VisitRerollSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerollSlot404JSONResponse Error
+
+func (response RerollSlot404JSONResponse) VisitRerollSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerollSlot429JSONResponse Error
+
+func (response RerollSlot429JSONResponse) VisitRerollSlotResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -1340,21 +1817,36 @@ type StrictServerInterface interface {
 	// GetPlayerPage HTML stránka hráče s OG tagy
 	// (GET /p/{shareId})
 	GetPlayerPage(ctx context.Context, request GetPlayerPageRequestObject) (GetPlayerPageResponseObject, error)
+	// GetPrivacyPage Zásady ochrany osobních údajů
+	// (GET /privacy)
+	GetPrivacyPage(ctx context.Context, request GetPrivacyPageRequestObject) (GetPrivacyPageResponseObject, error)
 	// CreateCatch Zachycení šťastné minuty
 	// (POST /v1/catches)
 	CreateCatch(ctx context.Context, request CreateCatchRequestObject) (CreateCatchResponseObject, error)
 	// GetLeaderboard JSON žebříček
 	// (GET /v1/leaderboard)
 	GetLeaderboard(ctx context.Context, request GetLeaderboardRequestObject) (GetLeaderboardResponseObject, error)
+	// GetLuckyDays Šťastné dny roku
+	// (GET /v1/lucky-days)
+	GetLuckyDays(ctx context.Context, request GetLuckyDaysRequestObject) (GetLuckyDaysResponseObject, error)
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(ctx context.Context, request RegisterPlayerRequestObject) (RegisterPlayerResponseObject, error)
 	// LinkDevice Přenos existujícího účtu na toto zařízení
 	// (POST /v1/players/link)
 	LinkDevice(ctx context.Context, request LinkDeviceRequestObject) (LinkDeviceResponseObject, error)
+	// DeletePlayer Smazání účtu
+	// (DELETE /v1/players/me)
+	DeletePlayer(ctx context.Context, request DeletePlayerRequestObject) (DeletePlayerResponseObject, error)
 	// CreateLinkCode Propojovací kód pro přenos účtu na jiné zařízení
 	// (POST /v1/players/me/link-code)
 	CreateLinkCode(ctx context.Context, request CreateLinkCodeRequestObject) (CreateLinkCodeResponseObject, error)
+	// GetPlayerSlots Osobní čísla hráče
+	// (GET /v1/players/me/slots)
+	GetPlayerSlots(ctx context.Context, request GetPlayerSlotsRequestObject) (GetPlayerSlotsResponseObject, error)
+	// RerollSlot Nové vylosování osobního čísla
+	// (POST /v1/players/me/slots/{slot}/reroll)
+	RerollSlot(ctx context.Context, request RerollSlotRequestObject) (RerollSlotResponseObject, error)
 	// SetPlayerTimeZone Nastavení časové zóny hráče
 	// (PUT /v1/players/me/timezone)
 	SetPlayerTimeZone(ctx context.Context, request SetPlayerTimeZoneRequestObject) (SetPlayerTimeZoneResponseObject, error)
@@ -1503,6 +1995,30 @@ func (sh *strictHandler) GetPlayerPage(w http.ResponseWriter, r *http.Request, s
 	}
 }
 
+// GetPrivacyPage operation middleware
+func (sh *strictHandler) GetPrivacyPage(w http.ResponseWriter, r *http.Request) {
+	var request GetPrivacyPageRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPrivacyPage(ctx, request.(GetPrivacyPageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPrivacyPage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPrivacyPageResponseObject); ok {
+		if err := validResponse.VisitGetPrivacyPageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateCatch operation middleware
 func (sh *strictHandler) CreateCatch(w http.ResponseWriter, r *http.Request) {
 	var request CreateCatchRequestObject
@@ -1556,6 +2072,32 @@ func (sh *strictHandler) GetLeaderboard(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLeaderboardResponseObject); ok {
 		if err := validResponse.VisitGetLeaderboardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLuckyDays operation middleware
+func (sh *strictHandler) GetLuckyDays(w http.ResponseWriter, r *http.Request, params GetLuckyDaysParams) {
+	var request GetLuckyDaysRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetLuckyDays(ctx, request.(GetLuckyDaysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLuckyDays")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLuckyDaysResponseObject); ok {
+		if err := validResponse.VisitGetLuckyDaysResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -1625,6 +2167,30 @@ func (sh *strictHandler) LinkDevice(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// DeletePlayer operation middleware
+func (sh *strictHandler) DeletePlayer(w http.ResponseWriter, r *http.Request) {
+	var request DeletePlayerRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePlayer(ctx, request.(DeletePlayerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePlayer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePlayerResponseObject); ok {
+		if err := validResponse.VisitDeletePlayerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateLinkCode operation middleware
 func (sh *strictHandler) CreateLinkCode(w http.ResponseWriter, r *http.Request) {
 	var request CreateLinkCodeRequestObject
@@ -1642,6 +2208,56 @@ func (sh *strictHandler) CreateLinkCode(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateLinkCodeResponseObject); ok {
 		if err := validResponse.VisitCreateLinkCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlayerSlots operation middleware
+func (sh *strictHandler) GetPlayerSlots(w http.ResponseWriter, r *http.Request) {
+	var request GetPlayerSlotsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPlayerSlots(ctx, request.(GetPlayerSlotsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlayerSlots")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPlayerSlotsResponseObject); ok {
+		if err := validResponse.VisitGetPlayerSlotsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RerollSlot operation middleware
+func (sh *strictHandler) RerollSlot(w http.ResponseWriter, r *http.Request, slot int) {
+	var request RerollSlotRequestObject
+
+	request.Slot = slot
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RerollSlot(ctx, request.(RerollSlotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RerollSlot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RerollSlotResponseObject); ok {
+		if err := validResponse.VisitRerollSlotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

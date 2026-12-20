@@ -5,7 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class PatternLabelTest {
-    private val patterns = listOf("repeating", "sequence", "palindrome", "pairs", "twin", "triple", "round")
+    private val patterns = listOf("repeating", "sequence", "palindrome", "pairs", "twin", "triple", "round", "personal")
 
     @Test
     fun everyServerPatternHasItsOwnLabel() {

@@ -2,6 +2,8 @@
 
 Stav: návrh k odsouhlasení · Verze: 0.1 · Navazuje na PLAN.md
 
+Rozšíření hry (šťastné sekundy, šťastné dny, osobní čísla, zásady ochrany osobních údajů a smazání účtu) je popsáno v [SPEC-2.0.md](SPEC-2.0.md).
+
 ## 1. Účel a rozsah
 
 Šťastný čas je hra o všímavosti. Některé minuty dne mají zajímavé číslice (11:11, 12:34, 20:22, 15:00…; za den jich je 143). Aplikace hráče **neupozorňuje**: musí si šťastného času sám všimnout a v tu chvíli klepnout na tlačítko v aplikaci. Server z vlastních hodin zjistí, jaká je u hráče minuta, a pokud je šťastná, připíše body podle vzácnosti vzoru číslic. Kdo povolil přístup k využití telefonu, dostane navíc bonus za to, že telefon před tím nepoužíval.
@@ -215,7 +217,13 @@ Poznámky:
 | `triple` | tři stejné číslice | 20:22, 11:10 | 76 | 30 |
 | `round` | celá hodina | 15:00, 12:00 | 10 | 20 |
 
-Celkem **143 šťastných minut denně**, včetně noci (nikdo nenotifikuje, takže spáč nic neztrácí). Každou minutu lze zachytit nejvýše jednou za den. Žebříček je součet skóre za zvolené období. Body = základ vzoru × násobitel za nepoužívání telefonu; všechny základy jsou násobky 10, takže výsledek je vždy celé číslo.
+Celkem **143 šťastných minut denně**, včetně noci (nikdo nenotifikuje, takže spáč nic neztrácí). Každou minutu lze zachytit nejvýše jednou za den. Žebříček je součet skóre za zvolené období. Body = `round(základ vzoru × sekunda × den × telefon)`; sekundové a denní vrstvy a osobní čísla popisuje [SPEC-2.0.md](SPEC-2.0.md) (násobky se násobí, zaokrouhluje se jednou na konci, takže výsledek je vždy celé číslo). Bez šťastné sekundy a šťastného dne jsou oba násobky ×1 a platí původní `základ × telefon`.
+
+| Vrstva | Pravidlo | Násobek |
+|---|---|---|
+| sekunda (`game.SecondsMultiplier`) | okamžik v toleranci ±1 s od šťastné sekundy `HH:MM:SS` uvnitř šťastné minuty (184 šťastných sekund denně) | ×3 samé stejné číslice, jinak ×2 (dvojice, zrcadlo, hodiny = minuty = sekundy, celá hodina, řada +1) |
+| den (`game.DayMultiplier`) | `DD = MM`, `DDMM` je palindrom, státní svátek a Štědrý den; shoda `HH:MM` šťastné minuty s `DD:MM` data | ×2; shoda data a času ×3 (nesčítá se) |
+| osobní číslo | každý hráč má 3 náhodné sloty od serveru; klepnutí v osobní minutě je zachycení se `pattern = personal`, základ 30 b. | `min(3,0; 1,0 + 0,1 × týdnů držení)` a ×2 za přesnou sekundu slotu |
 
 ### Bonus za nepoužívání telefonu (dobrovolný)
 
@@ -255,7 +263,7 @@ Během cooldownu server odmítne každé klepnutí, i v šťastné minutě (429 
 - Propojovací kód (B-14): 6 číslic jde zkoušet, proto platí jen 5 minut, je jednorázový, v DB je jen hash a špatné pokusy se omezují (5 / 10 min na adresu klienta, 30 / 10 min globálně; adresa = poslední hodnota `X-Forwarded-For`, kterou přidává naše proxy; 409 `device_registered` se počítá jako pokus, aby nebyl věštírnou platných kódů). Důsledek globálního limitu: útočník může propojování dočasně zablokovat všem. Po přenosu se starý `device_hash` uvolní, takže starý telefon může založit nový účet (jako by byl druhý telefon). Ztracený telefon (obnova bez starého zařízení) tím vyřešen není.
 - Přezdívka: 2–24 znaků, escapování při renderu, základní filtr řídicích znaků.
 - Veřejně se zobrazuje pouze přezdívka, skóre a datum zachycení.
-- Soukromí (GDPR): neukládá se e-mail, jméno ani seznam aplikací; aplikace čte používání telefonu jen s výslovným svolením hráče a odesílá pouze počet minut (bez seznamu aplikací). Je třeba doplnit stránku se zásadami zpracování dat (před veřejným vydáním).
+- Soukromí (GDPR): neukládá se e-mail, jméno ani seznam aplikací; aplikace čte používání telefonu jen s výslovným svolením hráče a odesílá pouze počet minut (bez seznamu aplikací). Zásady zpracování dat jsou na `GET /privacy`; účet a všechna data hráče smaže `DELETE /v1/players/me` (viz [SPEC-2.0.md](SPEC-2.0.md) §9).
 
 ## 10. Nefunkční požadavky
 

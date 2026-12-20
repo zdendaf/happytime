@@ -3,6 +3,8 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	nethttp "net/http"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zdendaf/happytime/backend/internal/game"
 	"github.com/zdendaf/happytime/backend/internal/store"
 	"github.com/zdendaf/happytime/backend/internal/timesync"
 )
@@ -26,7 +29,7 @@ func (c *testClock) Now() time.Time { return c.t }
 
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	return newTestServerWithClock(t, fixedClock(time.Date(2026, 12, 19, 11, 11, 0, 0, time.UTC)))
+	return newTestServerWithClock(t, fixedClock(t1111))
 }
 
 func newTestServerWithClock(t *testing.T, clock timesync.Clock) *httptest.Server {
@@ -37,7 +40,9 @@ func newTestServerWithClock(t *testing.T, clock timesync.Clock) *httptest.Server
 	}
 	t.Cleanup(func() { st.Close() })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ts := httptest.NewServer(NewServer(st, clock, log, "https://example.test").Handler())
+	srv := NewServer(st, clock, log, "https://example.test")
+	srv.draw = testDraw()
+	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return ts
 }
@@ -72,8 +77,25 @@ func TestTime(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	want := time.Date(2026, 12, 19, 11, 11, 0, 0, time.UTC).UnixMilli()
+	want := t1111.UnixMilli()
 	if body.ServerTimeMs != want {
 		t.Fatalf("serverTimeMs = %d, want %d", body.ServerTimeMs, want)
+	}
+}
+
+// testDraw losuje sloty deterministicky: dopoledne od 06:17, vždy jinou minutu, která není
+// šťastná ani obsazená. Náhodný slot by se jednou za čas trefil do minuty, kterou test klepe.
+func testDraw() store.DrawFunc {
+	next := 6*60 + 17
+	return func(taken map[int]bool) (int, error) {
+		for ; next < 24*60; next++ {
+			h, m := next/60, next%60
+			if _, lucky := game.Classify(fmt.Sprintf("%02d:%02d", h, m)); lucky || taken[next] {
+				continue
+			}
+			next++
+			return (next-1)*60 + 18, nil
+		}
+		return 0, errors.New("no free minute")
 	}
 }

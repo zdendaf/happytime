@@ -50,8 +50,30 @@ class CatchMessagesTest {
     @Test
     fun pointsShowBonusBreakdownOnlyWhenThereIsOne() {
         assertEquals("+80 b.", CatchMessages.points(80, 1.0, 80))
-        assertEquals("80 b. × 1,5 = 120 b.", CatchMessages.points(80, 1.5, 120))
-        assertEquals("100 b. × 2,0 = 200 b.", CatchMessages.points(100, 2.0, 200))
-        assertEquals("100 b. × 0,5 = 50 b.", CatchMessages.points(100, 0.5, 50))
+        assertEquals("80 b. × telefon 1,5 = 120 b.", CatchMessages.points(80, 1.5, 120))
+        assertEquals("100 b. × telefon 2 = 200 b.", CatchMessages.points(100, 2.0, 200))
+        assertEquals("100 b. × telefon 0,5 = 50 b.", CatchMessages.points(100, 0.5, 50))
+    }
+
+    @Test
+    fun pointsShowEveryLayerAboveOne() {
+        assertEquals(
+            "100 b. × sekunda 3 × den 2 × telefon 1,5 = 900 b.",
+            CatchMessages.points(100, 1.5, 900, secondsMultiplier = 3.0, dayMultiplier = 2.0),
+        )
+        assertEquals(
+            "30 b. × osobní 1,8 × sekunda 2 = 108 b.",
+            CatchMessages.points(30, 1.0, 108, secondsMultiplier = 2.0, personalMultiplier = 1.8),
+        )
+        // osobní číslo se základním násobkem ×1,0 se v rozpisu neuvádí
+        assertEquals("+30 b.", CatchMessages.points(30, 1.0, 30, personalMultiplier = 1.0))
+    }
+
+    @Test
+    fun factorDropsTrailingZero() {
+        assertEquals("×1,8", CatchMessages.factor(1.8))
+        assertEquals("×2", CatchMessages.factor(2.0))
+        assertEquals("×3", CatchMessages.factor(3.0))
+        assertEquals("×0,5", CatchMessages.factor(0.5))
     }
 }
