@@ -9,7 +9,7 @@ Při změně `openapi.yaml` je potřeba ho upravit.
 
 - JDK 17
 - Android SDK 35 (`platforms;android-35`, `build-tools;35.0.0`, `platform-tools`)
-- Gradle 8.9 (Gradle wrapper zatím v repu není; vytvoří se příkazem `gradle wrapper` v této složce nebo otevřením projektu v Android Studiu)
+- Gradle se stahuje samo přes wrapper (`./gradlew`, verze 8.9); nic dalšího instalovat nemusíte
 
 ```bash
 export JAVA_HOME=~/tools/jdk
@@ -22,7 +22,7 @@ export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/
 ## Build a unit testy
 
 ```bash
-gradle :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
 APK je v `app/build/outputs/apk/debug/`.
@@ -53,7 +53,7 @@ Pokud je port 8080 obsazený (`port is already allocated`), publikujte jiný a s
 
 ```bash
 docker run --rm -p 8089:8080 -e PUBLIC_URL=http://localhost:8089 -v happytime-data:/data happytime-backend
-gradle :app:installDebug -PdebugApiBaseUrl=http://10.0.2.2:8089/
+./gradlew :app:installDebug -PdebugApiBaseUrl=http://10.0.2.2:8089/
 ```
 
 (U telefonu s `adb reverse tcp:8089 tcp:8089` a `-PdebugApiBaseUrl=http://localhost:8089/`.)
@@ -76,7 +76,7 @@ Vyžaduje přístup k `/dev/kvm` (skupina `kvm`), jinak je emulátor nepoužitel
 sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
 avdmanager create avd -n happy -k "system-images;android-35;google_apis;x86_64" -d pixel_6
 emulator -avd happy &
-gradle :app:installDebug
+./gradlew :app:installDebug
 adb shell am start -n cz.happytime.app/.ui.MainActivity
 ```
 
@@ -86,7 +86,7 @@ adb shell am start -n cz.happytime.app/.ui.MainActivity
 2. Zpřístupněte backend telefonu přes USB:
    ```bash
    adb reverse tcp:8080 tcp:8080
-   gradle :app:installDebug -PdebugApiBaseUrl=http://localhost:8080/
+   ./gradlew :app:installDebug -PdebugApiBaseUrl=http://localhost:8080/
    ```
    Alternativa bez `adb reverse`: adresa počítače v LAN, např. `-PdebugApiBaseUrl=http://192.168.1.20:8080/` (backend musí poslouchat na `0.0.0.0`).
 
