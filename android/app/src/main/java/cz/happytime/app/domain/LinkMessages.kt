@@ -9,7 +9,7 @@ object LinkMessages {
     /** Z toho, co hráč napsal, nechá jen číslice (mezery a oddělovače se tolerují), nejvýše 6. */
     fun normalize(input: String): String = input.filter { it.isDigit() }.take(6)
 
-    fun failure(code: String, retryAfterSec: Int?): String = when (code) {
+    fun failure(code: String, retryAfterSec: Int?): String = AccessMessages.message(code) ?: when (code) {
         "invalid_code" -> "Kód je neplatný nebo vypršel. Vytvoř nový ve staré aplikaci."
         "device_registered" -> "Toto zařízení už má vlastní účet. Smaž data aplikace a zkus to znovu."
         "rate_limited" -> {

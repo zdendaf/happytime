@@ -59,6 +59,7 @@ import cz.happytime.app.data.Outcome
 import cz.happytime.app.data.LinkCode
 import cz.happytime.app.data.LuckyDay
 import cz.happytime.app.data.PlayerSlots
+import cz.happytime.app.domain.AccessMessages
 import cz.happytime.app.domain.CatchMessages
 import cz.happytime.app.domain.LinkMessages
 import cz.happytime.app.domain.PatternLabel
@@ -185,7 +186,7 @@ private fun RegisterScreen(app: HappyTimeApp, notice: String?, onDone: () -> Uni
                     val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
                     when (val r = app.repository.register(nickname.trim(), deviceId)) {
                         is Outcome.Ok -> onDone()
-                        is Outcome.Fail -> error = when (r.code) {
+                        is Outcome.Fail -> error = AccessMessages.message(r.code) ?: when (r.code) {
                             "device_registered" -> "Toto zařízení už je registrované (obnova účtu zatím není)."
                             "invalid_request" -> "Neplatná přezdívka."
                             "network" -> "Nepodařilo se spojit se serverem."
@@ -253,7 +254,7 @@ private sealed interface TapResult {
     data class Missed(val message: String) : TapResult
 }
 
-private fun describeFailure(r: Outcome.Fail): String = when (r.code) {
+private fun describeFailure(r: Outcome.Fail): String = AccessMessages.message(r.code) ?: when (r.code) {
     "not_lucky_minute" -> CatchMessages.missed(r.penalty ?: 0, r.freeMissesLeft ?: 0, r.retryAfterSec ?: 0)
     "cooldown" -> CatchMessages.cooldown(r.retryAfterSec ?: 0)
     "already_caught" -> "Tuhle minutu už dnes máš."
@@ -290,10 +291,12 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
     LaunchedEffect(resumeTick) {
         val zone = app.repository.syncTimeZone()
         if (zone is Outcome.Fail && zone.code == "unauthorized") onSignedOut()
-        status = if (zone is Outcome.Fail && zone.code == "rate_limited") {
-            "Časovou zónu lze změnit jednou za 24 hodin; server zatím počítá čas podle předchozí zóny."
-        } else {
-            null
+        status = when {
+            zone is Outcome.Fail && zone.code == "rate_limited" ->
+                "Časovou zónu lze změnit jednou za 24 hodin; server zatím počítá čas podle předchozí zóny."
+            // Zablokovaný účet nebo adresa: srozumitelný text, nic se samo neopakuje.
+            zone is Outcome.Fail -> AccessMessages.message(zone.code)
+            else -> null
         }
     }
 
@@ -617,7 +620,8 @@ private fun SettingsCard(app: HappyTimeApp, onAccountDeleted: () -> Unit, onSign
                             is Outcome.Ok -> onAccountDeleted()
                             is Outcome.Fail -> {
                                 if (r.code == "unauthorized") onSignedOut()
-                                else error = if (r.code == "network") "Nepodařilo se spojit se serverem." else "Smazání se nepovedlo."
+                                else error = AccessMessages.message(r.code)
+                                    ?: if (r.code == "network") "Nepodařilo se spojit se serverem." else "Smazání se nepovedlo."
                             }
                         }
                         busy = false

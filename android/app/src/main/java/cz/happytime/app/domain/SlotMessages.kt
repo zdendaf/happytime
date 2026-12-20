@@ -44,7 +44,7 @@ object SlotMessages {
     fun rerollInfo(available: Boolean): String =
         if (available) "Dnes můžeš jedno číslo vylosovat znovu." else "Nové vylosování je dnes využito."
 
-    fun rerollFailure(code: String): String = when (code) {
+    fun rerollFailure(code: String): String = AccessMessages.message(code) ?: when (code) {
         "reroll_limit" -> "Dnes už bylo nové číslo vylosováno, zkus to zítra."
         "rate_limited" -> "Příliš mnoho pokusů, zkus to za chvíli."
         "network" -> "Nepodařilo se spojit se serverem."
