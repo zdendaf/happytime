@@ -147,15 +147,61 @@ func TestCreateCatchScoreByPattern(t *testing.T) {
 	}
 }
 
-func TestCreateCatchIgnoresClientBody(t *testing.T) {
-	// starší klient posílal luckyMinute a usageMinutes; server o minutě rozhoduje sám
+func TestCreateCatchIgnoresClientMinute(t *testing.T) {
+	// starší klient posílal luckyMinute; server o minutě rozhoduje sám a luckyMinute ignoruje
 	ts := newTestServer(t)
 	tok := register(t, ts, "ab", 0)
-	resp, out := call(t, "POST", ts.URL+"/v1/catches", tok, map[string]any{"luckyMinute": "22:22", "usageMinutes": 0})
+	resp, out := call(t, "POST", ts.URL+"/v1/catches", tok, map[string]any{"luckyMinute": "22:22"})
 	var got catchBody
 	_ = json.Unmarshal(out, &got)
 	if resp.StatusCode != 201 || got.LuckyMinute != "11:11" || got.Score != 100 {
 		t.Fatalf("%d %s", resp.StatusCode, out)
+	}
+}
+
+func TestCreateCatchUsageBonus(t *testing.T) {
+	ts := newTestServer(t) // 11:11 = repeating, základ 100
+	for i, tc := range []struct {
+		body       any
+		want       int
+		multiplier float64
+	}{
+		{nil, 100, 1},              // bez těla
+		{map[string]any{}, 100, 1}, // prázdné tělo
+		{map[string]any{"usageMinutes": nil}, 100, 1},  // null = nepovoleno
+		{map[string]any{"usageMinutes": 0}, 200, 2},    // ×2,0
+		{map[string]any{"usageMinutes": 5}, 200, 2},    //
+		{map[string]any{"usageMinutes": 6}, 150, 1.5},  // ×1,5
+		{map[string]any{"usageMinutes": 15}, 150, 1.5}, //
+		{map[string]any{"usageMinutes": 16}, 100, 1},   // ×1,0
+		{map[string]any{"usageMinutes": 30}, 100, 1},   //
+		{map[string]any{"usageMinutes": 31}, 50, 0.5},  // ×0,5
+		{map[string]any{"usageMinutes": 500}, 50, 0.5}, // omezeno na 60
+	} {
+		tok := register(t, ts, string(rune('a'+i%6))+string(rune('0'+i/6)), 0)
+		resp, out := call(t, "POST", ts.URL+"/v1/catches", tok, tc.body)
+		var got struct {
+			Score           int
+			BaseScore       int
+			UsageMultiplier float64
+		}
+		_ = json.Unmarshal(out, &got)
+		if resp.StatusCode != 201 || got.Score != tc.want || got.BaseScore != 100 || got.UsageMultiplier != tc.multiplier {
+			t.Errorf("%v: %d %s, want score %d ×%v", tc.body, resp.StatusCode, out, tc.want, tc.multiplier)
+		}
+	}
+}
+
+func TestCreateCatchNegativeUsageIsInvalid(t *testing.T) {
+	ts := newTestServer(t)
+	tok := register(t, ts, "ab", 0)
+	resp, out := call(t, "POST", ts.URL+"/v1/catches", tok, map[string]any{"usageMinutes": -1})
+	if resp.StatusCode != 400 || errCode(out) != "invalid_request" {
+		t.Fatalf("%d %s", resp.StatusCode, out)
+	}
+	// neplatná hodnota nespotřebuje zachycení ani nepočítá jako chyba
+	if resp, out := postCatch(t, ts, tok); resp.StatusCode != 201 {
+		t.Fatalf("after invalid: %d %s", resp.StatusCode, out)
 	}
 }
 

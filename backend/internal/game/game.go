@@ -39,8 +39,15 @@ var (
 	}
 )
 
-// ErrUnknownPattern značí vzor, který hra nezná.
-var ErrUnknownPattern = errors.New("unknown pattern")
+// UsageWindowMinutes je délka okna, za které hráč hlásí používání telefonu.
+const UsageWindowMinutes = 60
+
+var (
+	// ErrUnknownPattern značí vzor, který hra nezná.
+	ErrUnknownPattern = errors.New("unknown pattern")
+	// ErrNegativeUsage značí zápornou hodnotu používání.
+	ErrNegativeUsage = errors.New("usage must not be negative")
+)
 
 // LuckyMinute je minuta v lokálním čase hráče (HH:MM) a její vzor.
 type LuckyMinute struct {
@@ -142,7 +149,46 @@ func FreeMissesLeft(n int) int {
 	return max(FreeMisses-n, 0)
 }
 
-// Score vrací body za vzor.
+// ClampUsage omezí nedůvěryhodnou klientskou hodnotu na délku okna měření.
+func ClampUsage(usage int) int {
+	return min(usage, UsageWindowMinutes)
+}
+
+// UsageMultiplierTenths vrací násobitel za nepoužívání telefonu v desetinách:
+// 0–5 min → 20 (×2,0), 6–15 → 15, 16–30 → 10, víc → 5. nil (hráč usage nepovolil) → 10 (×1,0).
+func UsageMultiplierTenths(usage *int) (int, error) {
+	if usage == nil {
+		return 10, nil
+	}
+	switch u := *usage; {
+	case u < 0:
+		return 0, ErrNegativeUsage
+	case u <= 5:
+		return 20, nil
+	case u <= 15:
+		return 15, nil
+	case u <= 30:
+		return 10, nil
+	default:
+		return 5, nil
+	}
+}
+
+// ScoreWithUsage vrací body za vzor včetně volitelného bonusu za nepoužívání telefonu.
+// Základy jsou násobky 10, takže výsledek je vždy celé číslo.
+func ScoreWithUsage(p Pattern, usage *int) (score, tenths int, err error) {
+	base, err := Score(p)
+	if err != nil {
+		return 0, 0, err
+	}
+	tenths, err = UsageMultiplierTenths(usage)
+	if err != nil {
+		return 0, 0, err
+	}
+	return base * tenths / 10, tenths, nil
+}
+
+// Score vrací základní body za vzor (bez bonusu za usage).
 func Score(p Pattern) (int, error) {
 	s, ok := patternScores[p]
 	if !ok {

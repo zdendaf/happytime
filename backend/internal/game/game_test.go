@@ -146,3 +146,66 @@ func TestFreeMissesLeft(t *testing.T) {
 		}
 	}
 }
+
+func ptr(i int) *int { return &i }
+
+func TestScoreWithUsage(t *testing.T) {
+	tests := []struct {
+		name    string
+		pattern Pattern
+		usage   *int
+		want    int
+		tenths  int
+	}{
+		{"repeating 0", Repeating, ptr(0), 200, 20},
+		{"repeating 5", Repeating, ptr(5), 200, 20},
+		{"repeating 6", Repeating, ptr(6), 150, 15},
+		{"repeating 15", Repeating, ptr(15), 150, 15},
+		{"repeating 16", Repeating, ptr(16), 100, 10},
+		{"repeating 30", Repeating, ptr(30), 100, 10},
+		{"repeating 31", Repeating, ptr(31), 50, 5},
+		{"repeating 60", Repeating, ptr(60), 50, 5},
+		{"repeating unknown", Repeating, nil, 100, 10},
+		{"sequence 10", Sequence, ptr(10), 120, 15},
+		{"palindrome 0", Palindrome, ptr(0), 120, 20},
+		{"pairs 40", Pairs, ptr(40), 25, 5},
+		{"twin 20", Twin, ptr(20), 40, 10},
+		{"triple 3", Triple, ptr(3), 60, 20},
+		{"round 0", Round, ptr(0), 40, 20},
+		{"round unknown", Round, nil, 20, 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, tenths, err := ScoreWithUsage(tt.pattern, tt.usage)
+			if err != nil || got != tt.want || tenths != tt.tenths {
+				t.Fatalf("ScoreWithUsage = %d, %d, %v; want %d, %d", got, tenths, err, tt.want, tt.tenths)
+			}
+		})
+	}
+}
+
+func TestEveryPatternScoreIsExactWithEveryMultiplier(t *testing.T) {
+	for _, p := range patternOrder {
+		base, _ := Score(p)
+		for _, tenths := range []int{5, 10, 15, 20} {
+			if base*tenths%10 != 0 {
+				t.Errorf("%s ×%d/10 není celé číslo", p, tenths)
+			}
+		}
+	}
+}
+
+func TestScoreWithUsageErrors(t *testing.T) {
+	if _, _, err := ScoreWithUsage(Repeating, ptr(-1)); !errors.Is(err, ErrNegativeUsage) {
+		t.Fatalf("negative usage: err = %v", err)
+	}
+	if _, _, err := ScoreWithUsage("bogus", nil); !errors.Is(err, ErrUnknownPattern) {
+		t.Fatalf("unknown pattern: err = %v", err)
+	}
+}
+
+func TestClampUsage(t *testing.T) {
+	if ClampUsage(500) != UsageWindowMinutes || ClampUsage(12) != 12 {
+		t.Fatal("ClampUsage")
+	}
+}

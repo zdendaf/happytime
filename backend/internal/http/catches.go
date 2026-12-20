@@ -30,6 +30,18 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 			Code: string(api.RateLimited), Message: "too many requests", RetryAfterSec: int(catchRateWindow.Seconds()),
 		}, nil
 	}
+	// Volitelný bonus za nepoužívání telefonu: hodnotu hlásí klient (nedůvěryhodná), server ji omezí na okno.
+	var usage *int
+	if req.Body != nil && req.Body.UsageMinutes != nil {
+		if *req.Body.UsageMinutes < 0 {
+			return api.CreateCatch400JSONResponse{ErrorJSONResponse: api.ErrorJSONResponse{
+				Code: api.InvalidRequest, Message: "usageMinutes must not be negative",
+			}}, nil
+		}
+		c := game.ClampUsage(*req.Body.UsageMinutes)
+		usage = &c
+	}
+
 	loc := timesync.Location(player.TzName, player.TzOffset)
 	candidates := timesync.Candidates(now, loc)
 	today := candidates[0].Date // aktuální lokální den hráče; pro něj platí počítadlo chyb i cooldown
@@ -78,12 +90,17 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		}, nil
 	}
 
+	score, tenths, err := game.ScoreWithUsage(bestPat, usage)
+	if err != nil {
+		return nil, err
+	}
 	err = s.store.CreateCatch(ctx, store.NewCatch{
 		PlayerID:     player.ID,
 		LuckyMinute:  best.Minute,
 		LocalDate:    best.Date,
 		ReceivedAtMs: now.UnixMilli(),
-		Score:        bestScore,
+		UsageMinutes: usage,
+		Score:        score,
 	})
 	if errors.Is(err, store.ErrAlreadyCaught) {
 		return api.CreateCatch409JSONResponse{Code: api.AlreadyCaught, Message: "already caught today"}, nil
@@ -94,11 +111,13 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 
 	d, _ := time.Parse("2006-01-02", best.Date)
 	return api.CreateCatch201JSONResponse{
-		Score:        bestScore,
-		LuckyMinute:  best.Minute,
-		Pattern:      api.CatchResultPattern(bestPat),
-		LocalDate:    openapi_types.Date{Time: d},
-		ReceivedAtMs: now.UnixMilli(),
+		Score:           score,
+		BaseScore:       bestScore,
+		UsageMultiplier: float32(tenths) / 10,
+		LuckyMinute:     best.Minute,
+		Pattern:         api.CatchResultPattern(bestPat),
+		LocalDate:       openapi_types.Date{Time: d},
+		ReceivedAtMs:    now.UnixMilli(),
 	}, nil
 }
 

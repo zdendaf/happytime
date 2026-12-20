@@ -123,6 +123,9 @@ func (e LeaderboardPeriod) Valid() bool {
 
 // CatchResult defines model for CatchResult.
 type CatchResult struct {
+	// BaseScore Body za vzor bez bonusu.
+	BaseScore int `json:"baseScore"`
+
 	// LocalDate Datum v časové zóně hráče.
 	LocalDate openapi_types.Date `json:"localDate"`
 
@@ -136,7 +139,12 @@ type CatchResult struct {
 
 	// ReceivedAtMs Serverový UTC čas přijetí (ms).
 	ReceivedAtMs int64 `json:"receivedAtMs"`
-	Score        int   `json:"score"`
+
+	// Score Body za zachycení = baseScore × usageMultiplier.
+	Score int `json:"score"`
+
+	// UsageMultiplier Násobitel za nepoužívání telefonu (0,5 / 1,0 / 1,5 / 2,0); 1,0 bez údaje o používání.
+	UsageMultiplier float32 `json:"usageMultiplier"`
 }
 
 // CatchResultPattern Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
@@ -152,6 +160,14 @@ type CooldownError struct {
 
 	// RetryAfterSec Za kolik sekund lze požadavek zopakovat.
 	RetryAfterSec int `json:"retryAfterSec"`
+}
+
+// CreateCatchRequest defines model for CreateCatchRequest.
+type CreateCatchRequest struct {
+	// UsageMinutes Agregovaná doba používání telefonu v posledních 60 minutách (ne seznam aplikací);
+	// server hodnotu omezí na 60. Vynechat nebo null, pokud hráč nepovolil PACKAGE_USAGE_STATS.
+	// Bonus: 0–5 min ×2,0; 6–15 ×1,5; 16–30 ×1,0; víc ×0,5; neznámé ×1,0.
+	UsageMinutes *int `json:"usageMinutes"`
 }
 
 // Error defines model for Error.
@@ -262,6 +278,9 @@ type GetLeaderboardParams struct {
 	Limit  *int               `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int               `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// CreateCatchJSONRequestBody defines body for CreateCatch for application/json ContentType.
+type CreateCatchJSONRequestBody = CreateCatchRequest
 
 // RegisterPlayerJSONRequestBody defines body for RegisterPlayer for application/json ContentType.
 type RegisterPlayerJSONRequestBody = RegisterPlayerRequest
@@ -834,6 +853,7 @@ func (response GetPlayerPage404TexthtmlResponse) VisitGetPlayerPageResponse(w ht
 }
 
 type CreateCatchRequestObject struct {
+	Body *CreateCatchJSONRequestBody
 }
 
 type CreateCatchResponseObject interface {
@@ -1277,6 +1297,16 @@ func (sh *strictHandler) GetPlayerPage(w http.ResponseWriter, r *http.Request, s
 // CreateCatch operation middleware
 func (sh *strictHandler) CreateCatch(w http.ResponseWriter, r *http.Request) {
 	var request CreateCatchRequestObject
+
+	var body CreateCatchJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.CreateCatch(ctx, request.(CreateCatchRequestObject))

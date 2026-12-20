@@ -19,15 +19,16 @@ type NewCatch struct {
 	LuckyMinute  string
 	LocalDate    string
 	ReceivedAtMs int64
+	UsageMinutes *int // volitelný agregát; nil = hráč usage nepovolil
 	Score        int
 }
 
 // CreateCatch uloží zachycení; při duplicitě vrací ErrAlreadyCaught.
 func (s *Store) CreateCatch(ctx context.Context, c NewCatch) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO catches (player_id, lucky_minute, local_date, received_at, score)
-		 VALUES (?, ?, ?, ?, ?)`,
-		c.PlayerID, c.LuckyMinute, c.LocalDate, c.ReceivedAtMs, c.Score)
+		`INSERT INTO catches (player_id, lucky_minute, local_date, received_at, usage_minutes, score)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		c.PlayerID, c.LuckyMinute, c.LocalDate, c.ReceivedAtMs, c.UsageMinutes, c.Score)
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE &&

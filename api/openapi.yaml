@@ -117,7 +117,8 @@ paths:
         Hráč klepne v aplikaci a server sám z vlastních hodin určí, jaká je právě
         minuta v časové zóně hráče (+ tolerance na latenci po skončení minuty).
         Pokud je minuta šťastná, zachycení se uloží a skóre odpovídá jejímu vzoru.
-        Seznam šťastných minut klient nezná a neposílá; tělo požadavku se neočekává.
+        Seznam šťastných minut klient nezná a neposílá. Tělo je volitelné: hráč, který povolil
+        přístup k využití telefonu, v něm hlásí `usageMinutes` a získá bonus za klid (viz CatchResult).
         Jedno zachycení na hráče, den a minutu. Rate limit per token.
 
         Klepnutí mimo šťastnou minutu je chyba (422). Tři chyby denně jsou zdarma,
@@ -126,6 +127,12 @@ paths:
         Počítadlo i cooldown se nulují o půlnoci v zóně hráče.
       security:
         - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCatchRequest"
       responses:
         "201":
           description: Zachycení uloženo
@@ -352,13 +359,34 @@ components:
           format: int64
           description: Unix čas serveru v UTC v milisekundách.
 
+    CreateCatchRequest:
+      type: object
+      properties:
+        usageMinutes:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: |
+            Agregovaná doba používání telefonu v posledních 60 minutách (ne seznam aplikací);
+            server hodnotu omezí na 60. Vynechat nebo null, pokud hráč nepovolil PACKAGE_USAGE_STATS.
+            Bonus: 0–5 min ×2,0; 6–15 ×1,5; 16–30 ×1,0; víc ×0,5; neznámé ×1,0.
+
     CatchResult:
       type: object
-      required: [score, luckyMinute, pattern, localDate, receivedAtMs]
+      required: [score, baseScore, usageMultiplier, luckyMinute, pattern, localDate, receivedAtMs]
       properties:
         score:
           type: integer
           minimum: 0
+          description: Body za zachycení = baseScore × usageMultiplier.
+        baseScore:
+          type: integer
+          minimum: 0
+          description: Body za vzor bez bonusu.
+        usageMultiplier:
+          type: number
+          format: float
+          description: Násobitel za nepoužívání telefonu (0,5 / 1,0 / 1,5 / 2,0); 1,0 bez údaje o používání.
         luckyMinute:
           type: string
           example: "11:11"
