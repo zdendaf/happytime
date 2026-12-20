@@ -17,7 +17,7 @@ export ANDROID_HOME=~/tools/android-sdk
 export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 ```
 
-`local.properties` s `sdk.dir=...` si Gradle nebo Android Studio vytvoří samy; v gitu není.
+`local.properties` s `sdk.dir=...` vytvoří Android Studio; při práci z příkazové řádky ho vytvořte ručně (`echo "sdk.dir=$ANDROID_HOME" > local.properties`). V gitu není.
 
 ## Build a unit testy
 
@@ -38,13 +38,35 @@ Adresa musí končit lomítkem. Cleartext HTTP je povolen jen v debug buildu.
 
 ## Backend pro testování
 
-Z kořene repa spusťte backend na portu 8080 (proměnné `DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL` viz [../backend/cmd/server/main.go](../backend/cmd/server/main.go)):
+### V Dockeru (doporučeno, nevyžaduje Go)
+
+Příkazy se spouštějí z kořene repa.
+
+```bash
+cd backend && docker build -t happytime-backend .
+docker run --rm -p 8080:8080 -e PUBLIC_URL=http://localhost:8080 -v happytime-data:/data happytime-backend
+```
+
+Volume `happytime-data` drží databázi mezi starty; čistou databázi dostanete přes `docker volume rm happytime-data`.
+
+Pokud je port 8080 obsazený (`port is already allocated`), publikujte jiný a stejný použijte při buildu aplikace:
+
+```bash
+docker run --rm -p 8089:8080 -e PUBLIC_URL=http://localhost:8089 -v happytime-data:/data happytime-backend
+gradle :app:installDebug -PdebugApiBaseUrl=http://10.0.2.2:8089/
+```
+
+(U telefonu s `adb reverse tcp:8089 tcp:8089` a `-PdebugApiBaseUrl=http://localhost:8089/`.)
+
+### Lokálně s Go
 
 ```bash
 cd backend && DB_PATH=/tmp/happytime.db LISTEN_ADDR=:8080 PUBLIC_URL=http://localhost:8080 go run ./cmd/server
 ```
 
-Ověření: `curl localhost:8080/healthz`.
+Proměnné `DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL` viz [../backend/cmd/server/main.go](../backend/cmd/server/main.go).
+
+Ověření: `curl localhost:8080/healthz` (resp. použitý port).
 
 ## Emulátor
 
