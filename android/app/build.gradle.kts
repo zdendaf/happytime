@@ -20,8 +20,10 @@ android {
 
     buildTypes {
         debug {
-            // Emulátor -> backend na hostiteli; cleartext jen v debugu.
-            buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/\"")
+            // Výchozí: emulátor -> backend na hostiteli. Přepsat lze `-PdebugApiBaseUrl=http://localhost:8080/`
+            // (telefon + `adb reverse`) nebo adresou počítače v LAN. Cleartext je povolen jen v debugu.
+            val base = (project.findProperty("debugApiBaseUrl") as String?) ?: "http://10.0.2.2:8080/"
+            buildConfigField("String", "API_BASE_URL", "\"$base\"")
             manifestPlaceholders["usesCleartext"] = "true"
         }
         release {
