@@ -23,7 +23,7 @@ echo "==> Kontrola serveru ${SERVER}:${REMOTE_DIR}"
 ssh "$SERVER" "mkdir -p '$REMOTE_DIR'"
 if ! ssh "$SERVER" "test -f '$REMOTE_DIR/.env'"; then
   echo "CHYBA: na serveru chybí ${REMOTE_DIR}/.env." >&2
-  echo "Vytvořte ho (vzor: deploy/.env.example) s DOMAIN a PUBLIC_URL a spusťte znovu:" >&2
+  echo "Vytvořte ho (vzor: deploy/.env.example) s PUBLIC_URL a spusťte znovu:" >&2
   echo "  scp ${ROOT}/deploy/.env.example ${SERVER}:${REMOTE_DIR}/.env" >&2
   exit 1
 fi
@@ -31,8 +31,8 @@ fi
 echo "==> Build + push ${IMAGE} (${PLATFORM})"
 docker buildx build --platform "$PLATFORM" -t "$IMAGE" --push "$ROOT/backend"
 
-echo "==> Nahrávám compose soubory"
-scp -q "$ROOT/deploy/docker-compose.yml" "$ROOT/deploy/Caddyfile" "${SERVER}:${REMOTE_DIR}/"
+echo "==> Nahrávám docker-compose.yml"
+scp -q "$ROOT/deploy/docker-compose.yml" "${SERVER}:${REMOTE_DIR}/"
 
 echo "==> Nasazuji na serveru"
 ssh "$SERVER" bash -s -- "$REMOTE_DIR" "$IMAGE" <<'REMOTE'

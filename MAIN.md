@@ -13,7 +13,7 @@ MVP je tenká kostra přes všechny vrstvy:
 | Android app (Kotlin) | Registrace, synchronizace času, plánování alarmů, notifikace s timeoutem, odeslání zachycení. |
 | Backend (Go) | Registrace, serverový čas, validace zachycení, skóre, leaderboard. |
 | Web | Veřejný žebříček a sdílitelná stránka hráče s OG tagy. |
-| Hosting | Docker Compose, Caddy s automatickým TLS. |
+| Hosting | Docker Compose, hotová image z Docker Hubu; TLS řeší panel/proxy před kontejnerem. |
 
 ### Mimo rozsah MVP
 - Generovaný OG obrázek se skóre (zatím statický).
@@ -41,7 +41,7 @@ MVP je tenká kostra přes všechny vrstvy:
 | Migrace | `goose` + `go:embed` | Spouští se při startu, žádný externí krok. |
 | Web | SSR přes `html/template` ve stejné binárce | Crawlery nespouští JS, OG tagy musí být ve statickém HTML. |
 | Android | Compose, Retrofit klient z OpenAPI | Klient vždy odpovídá kontraktu. |
-| Deploy | Docker Compose: backend + Caddy | Automatické TLS bez ruční správy certifikátů. |
+| Deploy | Docker Compose: jen backend, image z Docker Hubu | Server nebuilduje; TLS a doménu řeší hosting. |
 | Image | Multi-arch `linux/amd64` + `linux/arm64` | Nezávislost na cílovém stroji. |
 
 ## 4. Struktura repozitáře
@@ -61,7 +61,7 @@ happytime/
 │   ├── go.mod
 │   └── Dockerfile
 ├── android/app/src/main/java/.../{data,domain,notify,ui}
-├── deploy/{docker-compose.yml,Caddyfile}
+├── deploy/{docker-compose.yml,deploy.sh}
 ├── .gitlab-ci.yml
 ├── PLAN.md
 └── MAIN.md
@@ -230,10 +230,10 @@ Požadavky: deterministické, bez zaokrouhlovacích chyb (celočíselné výsled
 ## 11. Hosting a CI
 
 - **Dockerfile**: multi-stage, `CGO_ENABLED=0`, runtime `gcr.io/distroless/static`, non-root.
-- **docker-compose.yml**: `backend` (volume na `DB_PATH`) + `caddy` (volume na certifikáty).
-- **Caddyfile**: reverse proxy na backend, automatické TLS.
+- **docker-compose.yml**: `backend` z hotové image (`BACKEND_IMAGE`), volume na `DB_PATH`, port 8080.
+- **deploy.sh**: lokální build + push na Docker Hub, pull a restart na serveru přes SSH. Bez CI.
 - **GitLab CI**: `lint` (`golangci-lint`) → `test` (`go test ./...`) → `build` (buildx multi-arch, push do registry).
-- **Deploy**: ručně přes `ssh` + `docker compose pull && docker compose up -d`.
+- **Deploy**: `deploy/deploy.sh user@server` (image se buduje lokálně, push na Docker Hub).
 
 ## 12. Testovací strategie
 
@@ -256,7 +256,7 @@ Každý krok končí odsouhlasením a navrženou commit message.
 | 3 | Registrace + catches | `POST /v1/players`, `POST /v1/catches` s validací okna, testy. |
 | 4 | `game.Score()` | Pravidla odsouhlasena, table-driven testy. |
 | 5 | Leaderboard | `GET /v1/leaderboard` + HTML stránky s OG tagy. |
-| 6 | Deploy | Dockerfile, compose, Caddy, běžící instance s TLS. |
+| 6 | Deploy | Dockerfile, compose, běžící instance s TLS. |
 | 7 | CI | Pipeline lint → test → build zelená. |
 | 8 | Android skeleton | Registrace, time offset, alarm, notifikace s timeoutem, onboarding oprávnění, odeslání catche proti reálnému API. |
 

@@ -1,6 +1,5 @@
-# Varianta pro VPS Centrum (vas-hosting.cz): bez Caddy, HTTPS a doménu řeší panel (nginx).
-# Nahrajte jako docker-compose.yml (ZIP / Git) spolu s .env (BACKEND_IMAGE, PUBLIC_URL).
-# Ověřte v náhledu panelu, co případně zahodí nebo odmítne.
+# Bez Caddy: HTTPS a doménu řeší panel hostingu / reverse proxy před kontejnerem.
+# Vyžaduje .env s BACKEND_IMAGE a PUBLIC_URL (image se buduje lokálně, push na Docker Hub).
 services:
   backend:
     # Hotová image z Docker Hubu (bez build:), tag nastavte v .env
