@@ -2,12 +2,18 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image/png"
 	"io"
+	"log/slog"
 	nethttp "net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zdendaf/happytime/backend/internal/store"
 )
 
 func get(t *testing.T, url string) (*nethttp.Response, string) {
@@ -157,5 +163,42 @@ func TestOGImage(t *testing.T) {
 	}
 	if b := img.Bounds(); b.Dx() != 1200 || b.Dy() != 630 {
 		t.Fatalf("size %v", b)
+	}
+}
+
+func TestBackdropOptIn(t *testing.T) {
+	// bez pozadí: žádný odkaz na /bg.jpg a cesta neexistuje
+	plain := newTestServer(t)
+	if resp, body := get(t, plain.URL+"/"); resp.StatusCode != 200 || strings.Contains(body, "/bg.jpg") {
+		t.Fatalf("plain page: %d", resp.StatusCode)
+	}
+	if resp, _ := get(t, plain.URL+"/bg.jpg"); resp.StatusCode != 404 {
+		t.Fatalf("/bg.jpg without backdrop: %d", resp.StatusCode)
+	}
+
+	// s pozadím: stránka odkazuje na vlastní /bg.jpg, CSP zůstává přísné
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := NewServer(st, fixedClock(t1111), log, "https://example.test").WithBackdrop(
+		nethttp.HandlerFunc(func(w nethttp.ResponseWriter, _ *nethttp.Request) { _, _ = w.Write([]byte("jpg")) }))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, body := get(t, ts.URL+"/")
+	if resp.StatusCode != 200 || !strings.Contains(body, "url(/bg.jpg)") {
+		t.Fatalf("page: %d %s", resp.StatusCode, body)
+	}
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self'") || strings.Contains(csp, "http") {
+		t.Errorf("csp: %q", csp)
+	}
+	if resp, body := get(t, ts.URL+"/bg.jpg"); resp.StatusCode != 200 || body != "jpg" {
+		t.Fatalf("/bg.jpg: %d %q", resp.StatusCode, body)
+	}
+	if resp, _ := get(t, ts.URL+"/healthz"); resp.StatusCode != 200 {
+		t.Fatalf("api behind mux: %d", resp.StatusCode)
 	}
 }

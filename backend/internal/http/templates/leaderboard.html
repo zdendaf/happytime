@@ -1,13 +1,15 @@
 {{template "head" .}}
-<h1>Happytime – žebříček</h1>
+<header>
+<h1><b>Happy</b>time</h1>
+<p>Chyť šťastnou minutu, odlož telefon.</p>
+</header>
+<section class="card">
 {{if .Items}}
-<table>
-<thead><tr><th class="n">#</th><th>Hráč</th><th class="n">Body</th><th class="n">Zachycení</th></tr></thead>
-<tbody>
-{{range .Items}}<tr><td class="n">{{.Rank}}</td><td><a href="/p/{{.ShareID}}">{{.Nickname}}</a></td><td class="n">{{.Score}}</td><td class="n">{{.Catches}}</td></tr>
-{{end}}</tbody>
-</table>
+<ol>
+{{range .Items}}<li{{if le .Rank 3}} class="top"{{end}}><a class="row" href="/p/{{.ShareID}}"><span class="rank">{{.Rank}}</span><span class="who"><strong>{{.Nickname}}</strong><span>{{.Catches}} zachycení</span></span><span class="pts">{{.Score}} <small>b.</small></span></a></li>
+{{end}}</ol>
 {{else}}
-<p class="muted">Zatím nikdo nic nezachytil.</p>
+<p class="pad muted">Zatím nikdo nic nezachytil.</p>
 {{end}}
+</section>
 {{template "foot"}}

@@ -1,7 +1,9 @@
 {{template "head" .}}
-<p><a href="/">← Žebříček</a></p>
-<h1>{{.Nickname}}</h1>
-<p class="big">{{.TotalScore}} b.</p>
+<a class="back" href="/">← Žebříček</a>
+<section class="card pad">
+<h1 style="margin:0;font-weight:600">{{.Nickname}}</h1>
+<p class="big">{{.TotalScore}} <small>b.</small></p>
 <p>Zachycení: {{.Catches}}</p>
 {{if .HasLast}}<p class="muted">Poslední: {{.LastMinute}} dne {{.LastDate}} ({{.LastScore}} b.)</p>{{end}}
+</section>
 {{template "foot"}}

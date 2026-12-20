@@ -20,12 +20,19 @@ type Server struct {
 
 	publicURL    string
 	catchLimiter *rateLimiter
+	backdrop     nethttp.Handler // pozadí webu (/bg.jpg); nil = web bez fotky
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)
 
 func NewServer(st *store.Store, clock timesync.Clock, log *slog.Logger, publicURL string) *Server {
 	return &Server{store: st, clock: clock, log: log, publicURL: publicURL, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow)}
+}
+
+// WithBackdrop zapne měnící se fotku na pozadí webových stránek.
+func (s *Server) WithBackdrop(h nethttp.Handler) *Server {
+	s.backdrop = h
+	return s
 }
 
 // Handler vrací kořenový http.Handler s napojeným API.
@@ -45,6 +52,12 @@ func (s *Server) Handler() nethttp.Handler {
 			writeError(w, nethttp.StatusBadRequest, api.InvalidRequest, err.Error())
 		},
 	})
+	if s.backdrop != nil {
+		mux := nethttp.NewServeMux()
+		mux.Handle("GET /bg.jpg", s.backdrop)
+		mux.Handle("/", h)
+		h = mux
+	}
 	return securityHeaders(h)
 }
 

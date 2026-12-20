@@ -24,6 +24,7 @@ const webLeaderboardSize = 50
 
 type pageMeta struct {
 	Title, Description, URL, ImageURL string
+	HasBackground                     bool
 }
 
 type leaderboardPage struct {
@@ -52,7 +53,7 @@ type playerPage struct {
 
 func (s *Server) meta(title, desc, path string) pageMeta {
 	base := strings.TrimRight(s.publicURL, "/")
-	return pageMeta{Title: title, Description: desc, URL: base + path, ImageURL: base + "/og.png"}
+	return pageMeta{Title: title, Description: desc, URL: base + path, ImageURL: base + "/og.png", HasBackground: s.backdrop != nil}
 }
 
 func render(name string, data any) ([]byte, error) {

@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 	_ "time/tzdata" // IANA zóny hráčů; distroless image nemá systémová data zón
 
+	"github.com/zdendaf/happytime/backend/internal/backdrop"
 	apphttp "github.com/zdendaf/happytime/backend/internal/http"
 	"github.com/zdendaf/happytime/backend/internal/store"
 	"github.com/zdendaf/happytime/backend/internal/timesync"
@@ -22,6 +24,10 @@ type config struct {
 	DBPath     string
 	ListenAddr string
 	PublicURL  string
+
+	// Pozadí webu: BACKGROUND_URL=off ho vypne.
+	BackgroundURL      string
+	BackgroundInterval time.Duration
 }
 
 func loadConfig() config {
@@ -29,12 +35,22 @@ func loadConfig() config {
 		DBPath:     env("DB_PATH", "data/happytime.db"),
 		ListenAddr: env("LISTEN_ADDR", ":8080"),
 		PublicURL:  env("PUBLIC_URL", "http://localhost:8080"),
+
+		BackgroundURL:      env("BACKGROUND_URL", backdrop.DefaultURL),
+		BackgroundInterval: envDuration("BACKGROUND_INTERVAL", time.Hour),
 	}
 }
 
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return def
+}
+
+func envDuration(key string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(key)); err == nil && d >= time.Minute {
+		return d
 	}
 	return def
 }
@@ -62,9 +78,16 @@ func run(log *slog.Logger) error {
 	}
 	defer st.Close()
 
+	api := apphttp.NewServer(st, timesync.System{}, log, cfg.PublicURL)
+	if cfg.BackgroundURL != "off" {
+		bg := backdrop.New(filepath.Join(filepath.Dir(cfg.DBPath), "background.jpg"), cfg.BackgroundURL, cfg.BackgroundInterval, log)
+		go bg.Run(ctx)
+		api.WithBackdrop(bg)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           apphttp.NewServer(st, timesync.System{}, log, cfg.PublicURL).Handler(),
+		Handler:           api.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

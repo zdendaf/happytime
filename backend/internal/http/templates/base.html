@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2b3150">
 <title>{{.Title}}</title>
 <meta name="description" content="{{.Description}}">
 <meta property="og:type" content="website">
@@ -15,15 +16,41 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <style>
-body{font:16px/1.5 system-ui,sans-serif;background:#1b1f3b;color:#f4f4f8;margin:0}
-main{max-width:40rem;margin:0 auto;padding:2rem 1rem}
-h1{color:#ffd23f;margin-top:0}
-a{color:#ffd23f}
-table{width:100%;border-collapse:collapse}
-th,td{padding:.4rem .5rem;text-align:left;border-bottom:1px solid #353a63}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-.big{font-size:3rem;font-weight:700;color:#ffd23f}
-.muted{color:#a9acc8}
+:root{--ink:#1f2437;--soft:#6b7189;--accent:#e8a400;--card:rgba(255,255,255,.82)}
+*{box-sizing:border-box}
+html{background:linear-gradient(160deg,#4a5584,#2b3150 60%,#1d2140) fixed #2b3150}
+body{margin:0;min-height:100vh;min-height:100dvh;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
+{{if .HasBackground}}body::before{content:"";position:fixed;inset:0;z-index:-1;
+background:linear-gradient(rgba(20,24,48,.12),rgba(20,24,48,.4)),url(/bg.jpg) center/cover no-repeat #2b3150;
+animation:fade 1.2s ease-out}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){body::before{animation:none}}{{end}}
+main{max-width:34rem;margin:0 auto;padding:max(2.5rem,env(safe-area-inset-top)) 1rem max(2rem,env(safe-area-inset-bottom))}
+header{color:#fff;text-align:center;margin-bottom:1.75rem;text-shadow:0 1px 12px rgba(0,0,0,.35)}
+header h1{margin:0;font-size:clamp(1.9rem,8vw,2.8rem);font-weight:300;letter-spacing:.02em}
+header h1 b{font-weight:600}
+header p{margin:.4rem 0 0;font-size:.95rem;opacity:.85}
+.card{background:var(--card);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:1.25rem;padding:.5rem;box-shadow:0 10px 40px rgba(10,14,35,.25)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--card:rgba(255,255,255,.94)}}
+.pad{padding:1.5rem 1.25rem}
+ol{list-style:none;margin:0;padding:0}
+li a.row{display:grid;grid-template-columns:2.2rem 1fr auto;align-items:center;gap:.25rem .75rem;padding:.85rem .9rem;border-radius:.9rem;color:inherit;text-decoration:none}
+li a.row:hover,li a.row:focus-visible{background:rgba(255,255,255,.7);outline:none}
+li+li{border-top:1px solid rgba(31,36,55,.07)}
+.rank{font-variant-numeric:tabular-nums;color:var(--soft);text-align:center;font-size:.95rem}
+.top .rank{color:var(--accent);font-weight:700;font-size:1.15rem}
+.who{min-width:0}
+.who strong{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who span{font-size:.82rem;color:var(--soft)}
+.pts{font-variant-numeric:tabular-nums;font-weight:600;font-size:1.1rem}
+.pts small{font-weight:400;color:var(--soft);font-size:.8rem}
+.big{font-size:3.2rem;font-weight:300;line-height:1.1;margin:.5rem 0}
+.big small{font-size:1.1rem;color:var(--soft)}
+.muted{color:var(--soft)}
+.back{display:inline-block;margin:0 0 1rem;color:#fff;text-decoration:none;opacity:.9;text-shadow:0 1px 8px rgba(0,0,0,.4)}
+.back:hover{opacity:1;text-decoration:underline}
+a{color:#a36b00}
+@media (min-width:600px){main{padding-top:4rem}.pad{padding:2rem}}
 </style>
 </head>
 <body>
