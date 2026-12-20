@@ -6,4 +6,14 @@
 <p>Zachycení: {{.Catches}}</p>
 {{if .HasLast}}<p class="muted">Poslední: {{.LastMinute}} dne {{.LastDate}} ({{.LastScore}} b.)</p>{{end}}
 </section>
-{{template "foot"}}
+<section class="card hist">
+<h2>Historie</h2>
+{{if .History}}
+<ol>
+{{range .History}}<li><div class="when">{{.When}}</div><div class="what"><strong>{{.Title}}</strong>{{if .Detail}}<span>{{.Detail}}</span>{{end}}</div><div class="delta{{if .Penalty}} neg{{end}}">{{.Points}}</div></li>
+{{end}}</ol>
+{{if .MoreOlder}}<p class="muted pad">Zobrazeno {{.HistoryMax}} nejnovějších událostí.</p>{{end}}
+{{else}}
+<p class="pad muted">Zatím žádné zachycení ani chyba.</p>
+{{end}}
+</section>

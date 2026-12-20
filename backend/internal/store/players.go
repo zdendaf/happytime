@@ -110,6 +110,9 @@ type LastCatch struct {
 
 // PlayerSummary je veřejný souhrn hráče pro webovou stránku.
 type PlayerSummary struct {
+	ID         int64
+	TzName     string // prázdné = zóna neoznámena
+	TzOffset   int
 	Nickname   string
 	ShareID    string
 	TotalScore int
@@ -121,9 +124,11 @@ type PlayerSummary struct {
 func (s *Store) PlayerSummaryByShareID(ctx context.Context, shareID string) (PlayerSummary, error) {
 	var ps PlayerSummary
 	var playerID int64
+	var tzName sql.NullString
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, nickname, share_id FROM players WHERE share_id = ?`, shareID).
-		Scan(&playerID, &ps.Nickname, &ps.ShareID)
+		`SELECT id, nickname, share_id, tz_name, tz_offset FROM players WHERE share_id = ?`, shareID).
+		Scan(&playerID, &ps.Nickname, &ps.ShareID, &tzName, &ps.TzOffset)
+	ps.ID, ps.TzName = playerID, tzName.String
 	if errors.Is(err, sql.ErrNoRows) {
 		return PlayerSummary{}, ErrNotFound
 	}

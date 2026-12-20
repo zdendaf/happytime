@@ -90,3 +90,36 @@ func TestScoreNeverDropsBelowZeroAndPenaltiesRespectPeriod(t *testing.T) {
 		t.Fatalf("summary: %+v, %v", ps, err)
 	}
 }
+
+func TestPlayerHistoryMergesCatchesAndMisses(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	id := newPlayer(t, st, "a")
+	other := newPlayer(t, st, "b")
+	rule := func(n int) (int, time.Duration) { return n, 0 }
+	if _, err := st.RecordMiss(ctx, id, "2026-12-20", 1000, rule); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateCatch(ctx, NewCatch{PlayerID: id, LuckyMinute: "11:11", LocalDate: "2026-12-20", ReceivedAtMs: 2000, Score: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RecordMiss(ctx, id, "2026-12-20", 3000, rule); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.RecordMiss(ctx, other, "2026-12-20", 4000, rule)
+
+	got, more, err := st.PlayerHistory(ctx, id, 10)
+	if err != nil || more {
+		t.Fatalf("err=%v more=%v", err, more)
+	}
+	if len(got) != 3 || got[0].Kind != HistoryMiss || got[0].Penalty != 2 ||
+		got[1].Kind != HistoryCatch || got[1].LuckyMinute != "11:11" || got[1].Score != 100 ||
+		got[2].Kind != HistoryMiss || got[2].Penalty != 1 {
+		t.Fatalf("history = %+v", got)
+	}
+
+	got, more, _ = st.PlayerHistory(ctx, id, 2)
+	if len(got) != 2 || !more {
+		t.Fatalf("limit: %d more=%v", len(got), more)
+	}
+}

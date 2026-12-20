@@ -10,9 +10,12 @@ import (
 	nethttp "net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/zdendaf/happytime/backend/internal/api"
+	"github.com/zdendaf/happytime/backend/internal/game"
 	"github.com/zdendaf/happytime/backend/internal/store"
+	"github.com/zdendaf/happytime/backend/internal/timesync"
 )
 
 //go:embed templates/*.html
@@ -40,6 +43,15 @@ type leaderboardRow struct {
 	Catches  int
 }
 
+// historyRow je jeden řádek historie na stránce hráče.
+type historyRow struct {
+	When    string // „20. 12. 2026 11:11“ v čase hráče
+	Title   string // „11:11 – Samé stejné číslice“ / „Chyba“
+	Detail  string // rozpad bodů, resp. poznámka u chyby zdarma
+	Points  string // „+100“ / „−5“ / „0“
+	Penalty bool
+}
+
 type playerPage struct {
 	pageMeta
 	Nickname   string
@@ -49,6 +61,47 @@ type playerPage struct {
 	LastMinute string
 	LastDate   string
 	LastScore  int
+	History    []historyRow
+	MoreOlder  bool
+	HistoryMax int
+}
+
+const historyLimit = 1000
+
+var patternLabels = map[game.Pattern]string{
+	game.Repeating:  "Samé stejné číslice",
+	game.Sequence:   "Postupka",
+	game.Palindrome: "Zrcadlo",
+	game.Pairs:      "Dva páry",
+	game.Twin:       "Hodiny = minuty",
+	game.Triple:     "Tři stejné číslice",
+	game.Round:      "Celá hodina",
+}
+
+func historyRows(items []store.HistoryItem, loc *time.Location) []historyRow {
+	rows := make([]historyRow, 0, len(items))
+	for _, it := range items {
+		when := time.UnixMilli(it.AtMs).In(loc).Format("2. 1. 2006 15:04")
+		if it.Kind == store.HistoryMiss {
+			r := historyRow{When: when, Title: "Chyba – netrefená minuta", Points: "0"}
+			if it.Penalty > 0 {
+				r.Points, r.Penalty = fmt.Sprintf("−%d", it.Penalty), true
+			} else {
+				r.Detail = "chyba zdarma"
+			}
+			rows = append(rows, r)
+			continue
+		}
+		r := historyRow{When: when, Title: it.LuckyMinute, Points: fmt.Sprintf("+%d", it.Score)}
+		if p, ok := game.Classify(it.LuckyMinute); ok {
+			r.Title = it.LuckyMinute + " – " + patternLabels[p]
+			if base, err := game.Score(p); err == nil && base != it.Score && base > 0 {
+				r.Detail = fmt.Sprintf("základ %d × %s", base, strings.Replace(fmt.Sprintf("%.1f", float64(it.Score)/float64(base)), ".", ",", 1))
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows
 }
 
 func (s *Server) meta(title, desc, path string) pageMeta {
@@ -116,6 +169,11 @@ func (s *Server) GetPlayerPage(ctx context.Context, req api.GetPlayerPageRequest
 	if ps.Last != nil {
 		data.HasLast, data.LastMinute, data.LastDate, data.LastScore = true, ps.Last.LuckyMinute, ps.Last.LocalDate, ps.Last.Score
 	}
+	items, more, err := s.store.PlayerHistory(ctx, ps.ID, historyLimit)
+	if err != nil {
+		return nil, err
+	}
+	data.History, data.MoreOlder, data.HistoryMax = historyRows(items, timesync.Location(ps.TzName, ps.TzOffset)), more, historyLimit
 	b, err := render("player.html", data)
 	if err != nil {
 		return nil, err

@@ -49,6 +49,14 @@ li+li{border-top:1px solid rgba(31,36,55,.07)}
 .muted{color:var(--soft)}
 .back{display:inline-block;margin:0 0 1rem;color:#fff;text-decoration:none;opacity:.9;text-shadow:0 1px 8px rgba(0,0,0,.4)}
 .back:hover{opacity:1;text-decoration:underline}
+section+section{margin-top:1rem}
+.hist h2{margin:0;padding:1rem 1rem .25rem;font-size:1.05rem;font-weight:600}
+.hist li{display:grid;grid-template-columns:1fr auto;gap:.1rem .75rem;padding:.75rem 1rem}
+.hist .when{grid-column:1/-1;font-size:.78rem;color:var(--soft)}
+.hist .what strong{font-weight:600}
+.hist .what span{display:block;font-size:.82rem;color:var(--soft)}
+.delta{font-variant-numeric:tabular-nums;font-weight:600;align-self:center;color:#2f7d3a}
+.delta.neg{color:#b3261e}
 a{color:#a36b00}
 @media (min-width:600px){main{padding-top:4rem}.pad{padding:2rem}}
 </style>

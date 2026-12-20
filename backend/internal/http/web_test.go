@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zdendaf/happytime/backend/internal/store"
 )
@@ -200,5 +201,39 @@ func TestBackdropOptIn(t *testing.T) {
 	}
 	if resp, _ := get(t, ts.URL+"/healthz"); resp.StatusCode != 200 {
 		t.Fatalf("api behind mux: %d", resp.StatusCode)
+	}
+}
+
+func TestPlayerPageHistory(t *testing.T) {
+	clock := &testClock{t: t1111}
+	ts := newTestServerWithClock(t, clock)
+	tok, share := registerFull(t, ts.URL, "aa", "Alice")
+
+	// prázdná historie
+	if _, body := get(t, ts.URL+"/p/"+share); !strings.Contains(body, "Zatím žádné zachycení ani chyba") {
+		t.Fatalf("empty history: %s", body)
+	}
+
+	if resp, out := postCatch(t, ts, tok); resp.StatusCode != 201 { // 11:11 = 100 b.
+		t.Fatalf("catch: %d %s", resp.StatusCode, out)
+	}
+	for i := 0; i < 4; i++ { // 3 chyby zdarma, 4. za −5 b.
+		clock.t = time.Date(2026, 12, 19, 12, 3+i*5, 30, 0, time.UTC)
+		postCatch(t, ts, tok)
+	}
+
+	_, body := get(t, ts.URL+"/p/"+share)
+	for _, want := range []string{
+		"Historie",
+		"11:11 – Samé stejné číslice", "&#43;100", "19. 12. 2026 11:11",
+		"Chyba – netrefená minuta", "chyba zdarma", "−5",
+		"95 b.", // 100 − 5
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in:\n%s", want, body)
+		}
+	}
+	if strings.Index(body, "−5") > strings.Index(body, "&#43;100") {
+		t.Error("history must be newest first")
 	}
 }
