@@ -1,7 +1,6 @@
 package cz.happytime.app.data
 
 import cz.happytime.app.domain.DeviceZone
-import cz.happytime.app.domain.Schedule
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.TimeZone
@@ -9,7 +8,16 @@ import java.util.TimeZone
 sealed interface Outcome<out T> {
     data class Ok<T>(val value: T) : Outcome<T>
     /** [code] je strojový kód z API (např. outside_window) nebo "network" / "unknown". */
-    data class Fail(val code: String, val message: String? = null) : Outcome<Nothing>
+    data class Fail(
+        val code: String,
+        val message: String? = null,
+        /** Za kolik sekund lze znovu klepnout (cooldown); null/0 = hned. */
+        val retryAfterSec: Int? = null,
+        /** Body odečtené za chybné klepnutí. */
+        val penalty: Int? = null,
+        /** Kolik chyb zdarma dnes zbývá. */
+        val freeMissesLeft: Int? = null,
+    ) : Outcome<Nothing>
 }
 
 class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
@@ -33,8 +41,8 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
 
     /**
      * Oznámí serveru aktuální IANA zónu zařízení, pokud se liší od té, kterou server zná.
-     * Server povoluje změnu jednou za 24 h (429 rate_limited); do úspěchu se alarmy dál plánují
-     * podle zóny, kterou server zná, takže zůstávají ve shodě s jeho oknem.
+     * Server povoluje změnu jednou za 24 h (429 rate_limited); do úspěchu pro něj platí zóna,
+     * kterou zná, a podle ní se počítá, jaká je u hráče minuta.
      */
     suspend fun syncTimeZone(): Outcome<Unit> {
         val device = DeviceZone.ianaOrNull() ?: return Outcome.Ok(Unit)
@@ -44,31 +52,8 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
         return res
     }
 
-    /** A-2: offset vůči serverovému času z jednoho měření. */
-    suspend fun syncTime(): Outcome<Long> {
-        val before = System.currentTimeMillis()
-        val res = call { api.getTime() }
-        val after = System.currentTimeMillis()
-        if (res is Outcome.Ok) {
-            val offset = Schedule.clockOffsetMs(before, after, res.value.serverTimeMs)
-            prefs.clockOffsetMs = offset
-            return Outcome.Ok(offset)
-        }
-        return res as Outcome.Fail
-    }
-
-    suspend fun refreshLuckyMinutes(): Outcome<List<String>> {
-        val res = call { api.listLuckyMinutes() }
-        if (res is Outcome.Ok) {
-            val minutes = res.value.items.map { it.minute }
-            prefs.luckyMinutes = minutes
-            return Outcome.Ok(minutes)
-        }
-        return res as Outcome.Fail
-    }
-
-    suspend fun catchMinute(minute: String, usageMinutes: Int?): Outcome<CatchResult> =
-        call { api.createCatch(CreateCatchRequest(minute, usageMinutes)) }
+    /** Klepnutí hráče: server rozhodne, jestli je právě šťastná minuta, a vrátí body nebo chybu (`not_lucky_minute`). */
+    suspend fun catchNow(): Outcome<CatchResult> = call { api.createCatch() }
 
     private suspend fun callNoBody(block: suspend () -> retrofit2.Response<Unit>): Outcome<Unit> = try {
         val r = block()
@@ -93,7 +78,7 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
             val err = r.errorBody()?.string()?.let {
                 runCatching { ApiFactory.json.decodeFromString(ApiError.serializer(), it) }.getOrNull()
             }
-            Outcome.Fail(err?.code ?: "unknown", err?.message)
+            Outcome.Fail(err?.code ?: "unknown", err?.message, err?.retryAfterSec, err?.penalty, err?.freeMissesLeft)
         }
     } catch (e: IOException) {
         Outcome.Fail("network", e.message)

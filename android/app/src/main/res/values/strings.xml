@@ -1,16 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Šťastný čas</string>
-    <string name="channel_name">Šťastná minuta</string>
-    <string name="channel_desc">Tichá notifikace v šťastnou minutu</string>
-    <string name="notif_title">Šťastný čas %1$s</string>
-    <string name="notif_text">Klepni, než minuta skončí!</string>
-    <string name="result_title">Chyceno! %1$s</string>
-    <string name="result_score">Získal jsi %1$d bodů.</string>
-    <string name="err_outside_window">Moc pozdě, minuta už skončila.</string>
-    <string name="err_already_caught">Tuhle minutu už dnes máš.</string>
-    <string name="err_rate_limited">Příliš mnoho požadavků, zkus to za chvíli.</string>
-    <string name="err_unauthorized">Přihlášení vypršelo.</string>
-    <string name="err_network">Nepodařilo se spojit se serverem.</string>
-    <string name="err_generic">Zachycení se nepovedlo.</string>
 </resources>

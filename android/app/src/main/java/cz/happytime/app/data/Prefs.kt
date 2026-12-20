@@ -2,7 +2,7 @@ package cz.happytime.app.data
 
 import android.content.Context
 
-/** Lokální stav: token, shareId, offset hodin, cache šťastných minut. */
+/** Lokální stav: token, shareId, nickname a zóna, kterou server o hráči zná. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("happytime", Context.MODE_PRIVATE)
 
@@ -18,7 +18,7 @@ class Prefs(context: Context) {
         get() = sp.getString("nickname", null)
         set(v) = sp.edit().putString("nickname", v).apply()
 
-    /** Pevný offset zóny z registrace (minuty); server podle něj počítá okno minuty. */
+    /** Pevný offset zóny z registrace (minuty); záloha, dokud server nezná IANA zónu. */
     var tzOffsetMin: Int
         get() = sp.getInt("tzOffsetMin", 0)
         set(v) = sp.edit().putInt("tzOffsetMin", v).apply()
@@ -27,24 +27,6 @@ class Prefs(context: Context) {
     var zoneName: String?
         get() = sp.getString("zoneName", null)
         set(v) = sp.edit().putString("zoneName", v).apply()
-
-    /** Zóna, podle které server validuje okno minuty; podle ní se plánují alarmy. */
-    fun serverZone(): java.time.ZoneId =
-        zoneName?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
-            ?: java.time.ZoneOffset.ofTotalSeconds(tzOffsetMin * 60)
-
-    /** server - lokální hodiny (ms). */
-    var clockOffsetMs: Long
-        get() = sp.getLong("clockOffsetMs", 0L)
-        set(v) = sp.edit().putLong("clockOffsetMs", v).apply()
-
-    var luckyMinutes: List<String>
-        get() = sp.getString("luckyMinutes", "")!!.split(",").filter { it.isNotBlank() }
-        set(v) = sp.edit().putString("luckyMinutes", v.joinToString(",")).apply()
-
-    var lastResult: String?
-        get() = sp.getString("lastResult", null)
-        set(v) = sp.edit().putString("lastResult", v).apply()
 
     val isRegistered: Boolean get() = token != null
 }

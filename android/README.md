@@ -93,16 +93,14 @@ adb shell am start -n cz.happytime.app/.ui.MainActivity
 ## Co ověřit ručně (akceptační kritéria, MAIN.md sekce 14)
 
 1. Nová instalace se zaregistruje a dostane `shareId`; stránka `/p/{shareId}` se otevře.
-2. Povolte notifikace a přesné alarmy. V šťastnou minutu (11:11, 22:22, 12:34, 23:45, 13:31, 21:12, 00:00) přijde tichá notifikace a po minutě sama zmizí. Čekání ušetříte nastavením hodin telefonu těsně před minutu (aplikace počítá s offsetem vůči serveru).
-3. Klepnutí v minutě ukáže skóre; klepnutí po skončení se zamítne. Druhé klepnutí téže minuty ve stejný den je odmítnuto.
-4. Hráč je vidět na `/` a v `GET /v1/leaderboard`.
-5. Po rebootu a po změně časové zóny se alarm přeplánuje (`adb shell dumpsys alarm | grep happytime`).
-6. Bez oprávnění „Přístup k používání“ je hra použitelná, jen bez bonusu za nízké používání.
-
-Na reálném telefonu navíc zkontrolujte chování v Doze a optimalizaci baterie u výrobců (Xiaomi, Samsung, Huawei), která může alarmy odkládat.
+2. Aplikace nepošle žádnou notifikaci a nežádá žádná oprávnění. Šťastného času (např. 11:11, 12:34, 15:00, 20:22) si musíte všimnout sami a v tu chvíli klepnout na „Chytit!“. Čekání ušetříte nastavením hodin telefonu těsně před šťastnou minutu; rozhoduje ale serverový čas, takže posunuté hodiny nepomohou.
+3. Klepnutí ve šťastné minutě ukáže minutu, vzor a body (11:11 = 100, 15:00 = 20). V jiné minutě se zamítne („Teď není šťastná minuta“). Druhé klepnutí téže minuty ve stejný den je odmítnuto.
+4. Chybné klepnutí: tři za den jsou zdarma, čtvrté stojí 5 bodů a zamkne tlačítko na 1 minutu (odpočet), další zdvojnásobují cooldown až na hodinu. Během cooldownu server odmítne i šťastnou minutu. Po půlnoci se počítadlo vynuluje.
+5. Hráč je vidět na `/` a v `GET /v1/leaderboard`.
+6. Po změně časové zóny telefonu a návratu do aplikace server počítá minutu v nové zóně (nejvýše jedna změna za 24 hodin).
 
 ## Známá omezení
 
-- Aplikace posílá IANA zónu zařízení (`Europe/Prague`); server ji mění nejvýše jednou za 24 hodin. Do té doby (nebo při chybě) se alarmy plánují podle zóny, kterou server zná. Zóny, které nejsou IANA názvem (např. vlastní `GMT+01:00`), se neposílají a platí offset z registrace.
+- Aplikace posílá IANA zónu zařízení (`Europe/Prague`); server ji mění nejvýše jednou za 24 hodin. Do té doby (nebo při chybě) server počítá minutu v zóně, kterou zná. Zóny, které nejsou IANA názvem (např. vlastní `GMT+01:00`), se neposílají a platí offset z registrace.
 - Obnova účtu po přeinstalaci není (stejné zařízení → 409 `device_registered`).
-- Zpožděný alarm (po konci minuty) notifikaci nezobrazí.
+- Server tolerance po konci minuty je 5 s; pomalé spojení může klepnutí na hraně minuty zmeškat.

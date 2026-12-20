@@ -10,7 +10,6 @@ import okhttp3.OkHttpClient
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.http.Body
-import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import java.util.concurrent.TimeUnit
@@ -32,22 +31,23 @@ data class SetTimeZoneRequest(val timeZone: String)
 data class RegisterPlayerResponse(val playerId: Long, val token: String, val shareId: String)
 
 @Serializable
-data class ServerTime(val serverTimeMs: Long)
+data class CatchResult(
+    val score: Int,
+    val luckyMinute: String,
+    val pattern: String,
+    val localDate: String,
+    val receivedAtMs: Long,
+)
 
+/** Chyba z API; `retryAfterSec`, `penalty` a `freeMissesLeft` posílá server u `not_lucky_minute` a `cooldown`. */
 @Serializable
-data class LuckyMinute(val minute: String, val pattern: String)
-
-@Serializable
-data class LuckyMinutes(val items: List<LuckyMinute>)
-
-@Serializable
-data class CreateCatchRequest(val luckyMinute: String, val usageMinutes: Int? = null)
-
-@Serializable
-data class CatchResult(val score: Int, val luckyMinute: String, val localDate: String, val receivedAtMs: Long)
-
-@Serializable
-data class ApiError(val code: String, val message: String)
+data class ApiError(
+    val code: String,
+    val message: String,
+    val retryAfterSec: Int? = null,
+    val penalty: Int? = null,
+    val freeMissesLeft: Int? = null,
+)
 
 interface HappyTimeApi {
     @POST("v1/players")
@@ -56,14 +56,9 @@ interface HappyTimeApi {
     @PUT("v1/players/me/timezone")
     suspend fun setTimeZone(@Body body: SetTimeZoneRequest): Response<Unit>
 
-    @GET("v1/time")
-    suspend fun getTime(): Response<ServerTime>
-
-    @GET("v1/lucky-minutes")
-    suspend fun listLuckyMinutes(): Response<LuckyMinutes>
-
+    /** Server sám určí aktuální minutu hráče; klient nic neposílá. */
     @POST("v1/catches")
-    suspend fun createCatch(@Body body: CreateCatchRequest): Response<CatchResult>
+    suspend fun createCatch(): Response<CatchResult>
 }
 
 object ApiFactory {

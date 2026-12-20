@@ -1,20 +1,18 @@
 package cz.happytime.app.ui
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,25 +27,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import cz.happytime.app.BuildConfig
 import cz.happytime.app.HappyTimeApp
+import cz.happytime.app.data.CatchResult
 import cz.happytime.app.data.Outcome
-import cz.happytime.app.notify.UsageReader
+import cz.happytime.app.domain.CatchMessages
+import cz.happytime.app.domain.PatternLabel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    /** Zvýší se v onResume, aby se po návratu z nastavení znovu přečetla oprávnění. */
+    /** Zvýší se v onResume, aby se po návratu do aplikace znovu ověřila časová zóna. */
     private var resumeTick by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,7 +77,12 @@ private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
 
     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Šťastný čas", style = MaterialTheme.typography.headlineMedium)
-        Text("V šťastnou minutu (11:11, 22:22…) ti přijde tichá notifikace. Klepni, než minuta skončí, a získáš body.")
+        Text(
+            "Některé minuty dne mají zajímavé číslice. Nikdo tě na ně neupozorní: všimni si sám, " +
+                "že nastal šťastný čas, a hned v tu chvíli klepni na tlačítko. " +
+                "Čím vzácnější číslice, tím víc bodů. Klepnutí mimo šťastný čas se trestá: " +
+                "tři chyby denně jsou zdarma, každá další stojí body a na chvíli zamkne tlačítko.",
+        )
         OutlinedTextField(
             value = nickname,
             onValueChange = { nickname = it.take(24) },
@@ -97,12 +99,7 @@ private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
                 scope.launch {
                     val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
                     when (val r = app.repository.register(nickname.trim(), deviceId)) {
-                        is Outcome.Ok -> {
-                            app.repository.syncTime()
-                            app.repository.refreshLuckyMinutes()
-                            app.scheduler.scheduleNext()
-                            onDone()
-                        }
+                        is Outcome.Ok -> onDone()
                         is Outcome.Fail -> error = when (r.code) {
                             "device_registered" -> "Toto zařízení už je registrované (obnova účtu zatím není)."
                             "invalid_request" -> "Neplatná přezdívka."
@@ -117,38 +114,52 @@ private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
     }
 }
 
+/** Výsledek posledního klepnutí: buď chycená minuta, nebo důvod, proč nevyšla. */
+private sealed interface TapResult {
+    data class Caught(val result: CatchResult) : TapResult
+    data class Missed(val message: String) : TapResult
+}
+
+private fun describeFailure(r: Outcome.Fail): String = when (r.code) {
+    "not_lucky_minute" -> CatchMessages.missed(r.penalty ?: 0, r.freeMissesLeft ?: 0, r.retryAfterSec ?: 0)
+    "cooldown" -> CatchMessages.cooldown(r.retryAfterSec ?: 0)
+    "already_caught" -> "Tuhle minutu už dnes máš."
+    "rate_limited" -> "Příliš mnoho pokusů, zkus to za chvíli."
+    "unauthorized" -> "Přihlášení vypršelo."
+    "network" -> "Nepodařilo se spojit se serverem."
+    else -> "Zachycení se nepovedlo."
+}
+
 @Composable
 private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
-    var nextText by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var last by remember { mutableStateOf<TapResult?>(null) }
+    // Cooldown po chybných klepnutích: konec v elapsedRealtime, aby ho nerozhodilo přestavení hodin.
+    var lockedUntil by remember { mutableLongStateOf(0L) }
+    var remainingSec by remember { mutableIntStateOf(0) }
 
-    // Pozadí: nový offset času, seznam minut a plán alarmu při každém návratu do popředí (A-2).
-    LaunchedEffect(resumeTick) {
-        val sync = app.repository.syncTime()
-        app.repository.refreshLuckyMinutes()
-        val zone = app.repository.syncTimeZone()
-        status = when {
-            sync is Outcome.Fail -> "Server nedostupný, používám poslední známý čas."
-            zone is Outcome.Fail && zone.code == "rate_limited" ->
-                "Časovou zónu lze změnit jednou za 24 hodin; šťastné minuty zatím platí pro předchozí zónu."
-            else -> null
+    LaunchedEffect(lockedUntil) {
+        while (true) {
+            val ms = lockedUntil - SystemClock.elapsedRealtime()
+            remainingSec = if (ms > 0) ((ms + 999) / 1000).toInt() else 0
+            if (remainingSec == 0) break
+            delay(250)
         }
-        val next = app.scheduler.scheduleNext()
-        nextText = next?.let {
-            val fmt = DateTimeFormatter.ofPattern("EEEE d. M. HH:mm", Locale("cs"))
-            val local = Instant.ofEpochMilli(it.startServerMs).atZone(app.prefs.serverZone())
-            "${it.minute} (${fmt.format(local)})"
-        } ?: "—"
     }
 
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val notifGranted = Build.VERSION.SDK_INT < 33 ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        android.content.pm.PackageManager.PERMISSION_GRANTED
-    val exactGranted = app.scheduler.canScheduleExact()
-    val usageGranted = UsageReader.hasAccess(context)
+    // Při každém návratu do popředí server dostane aktuální časovou zónu zařízení:
+    // podle ní určuje, jaká je u hráče minuta.
+    LaunchedEffect(resumeTick) {
+        val zone = app.repository.syncTimeZone()
+        status = if (zone is Outcome.Fail && zone.code == "rate_limited") {
+            "Časovou zónu lze změnit jednou za 24 hodin; server zatím počítá čas podle předchozí zóny."
+        } else {
+            null
+        }
+    }
 
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
@@ -157,34 +168,43 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
         Text("Ahoj, ${app.prefs.nickname}", style = MaterialTheme.typography.headlineMedium)
         status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Další šťastná minuta", style = MaterialTheme.typography.labelLarge)
-                Text(nextText, style = MaterialTheme.typography.titleLarge)
-                app.prefs.lastResult?.let { Text("Naposledy: $it") }
+        Text("Všimni si šťastného času a klepni. Nápověda nebude.")
+        Button(
+            enabled = !busy && remainingSec == 0,
+            modifier = Modifier.fillMaxWidth().height(96.dp),
+            onClick = {
+                busy = true
+                scope.launch {
+                    last = when (val r = app.repository.catchNow()) {
+                        is Outcome.Ok -> TapResult.Caught(r.value)
+                        is Outcome.Fail -> {
+                            val wait = r.retryAfterSec ?: 0
+                            if (wait > 0) lockedUntil = SystemClock.elapsedRealtime() + wait * 1000L
+                            TapResult.Missed(describeFailure(r))
+                        }
+                    }
+                    busy = false
+                }
+            },
+        ) {
+            val label = when {
+                busy -> "…"
+                remainingSec > 0 -> "Zkus to za ${CatchMessages.countdown(remainingSec)}"
+                else -> "Chytit!"
             }
+            Text(label, style = MaterialTheme.typography.headlineMedium)
         }
 
-        Text("Oprávnění", style = MaterialTheme.typography.titleMedium)
-        PermissionRow(
-            "Notifikace", "Bez nich se šťastná minuta nezobrazí.", notifGranted,
-        ) {
-            if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        PermissionRow(
-            "Přesné alarmy", "Aby notifikace přišla přesně na začátku minuty.", exactGranted,
-        ) {
-            if (Build.VERSION.SDK_INT >= 31) {
-                context.startActivity(
-                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")),
-                )
+        when (val l = last) {
+            is TapResult.Caught -> Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Chyceno! ${l.result.luckyMinute}", style = MaterialTheme.typography.titleLarge)
+                    Text("${PatternLabel.of(l.result.pattern)}: +${l.result.score} bodů")
+                }
             }
+            is TapResult.Missed -> Text(l.message, color = MaterialTheme.colorScheme.error)
+            null -> {}
         }
-        PermissionRow(
-            "Přístup k používání (volitelné)",
-            "Čím méně telefon používáš, tím víc bodů. Odesílá se jen počet minut, nikdy seznam aplikací.",
-            usageGranted,
-        ) { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
 
         val shareUrl = BuildConfig.API_BASE_URL + "p/" + app.prefs.shareId
         Text("Tvoje veřejná stránka", style = MaterialTheme.typography.titleMedium)
@@ -198,22 +218,5 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
                 context.startActivity(Intent.createChooser(send, null))
             }) { Text("Sdílet") }
         }
-        OutlinedButton(onClick = {
-            scope.launch {
-                app.repository.syncTime()
-                app.scheduler.scheduleNext()
-            }
-        }) { Text("Znovu synchronizovat čas") }
-    }
-}
-
-@Composable
-private fun PermissionRow(title: String, desc: String, granted: Boolean, onRequest: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(desc, style = MaterialTheme.typography.bodySmall)
-        }
-        if (granted) Text("✓") else Button(onClick = onRequest) { Text("Povolit") }
     }
 }
