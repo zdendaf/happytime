@@ -34,7 +34,7 @@ MVP je tenká kostra přes všechny vrstvy:
 
 | Oblast | Rozhodnutí | Zdůvodnění |
 |---|---|---|
-| Repozitář | Monorepo | Sdílený kontrakt, jedna změna API = jeden MR, jedna CI. |
+| Repozitář | Monorepo | Sdílený kontrakt, jedna změna API = jeden PR, jedna CI. |
 | API | OpenAPI 3 jako single source of truth | Generuje se Go server i Kotlin klient. |
 | Backend | Go, `chi`, `oapi-codegen` | Minimum závislostí, typově bezpečné handlery. |
 | DB | SQLite (`modernc.org/sqlite`, bez cgo) | Nulová provozní režie, jedna statická binárka. |
@@ -62,7 +62,7 @@ happytime/
 │   └── Dockerfile
 ├── android/app/src/main/java/.../{data,domain,notify,ui}
 ├── deploy/{docker-compose.yml,deploy.sh}
-├── .gitlab-ci.yml
+├── .github/workflows/ci.yml
 ├── PLAN.md
 └── MAIN.md
 ```
@@ -235,7 +235,11 @@ Požadavky: deterministické, bez zaokrouhlovacích chyb (celočíselné výsled
 - **Dockerfile**: multi-stage, `CGO_ENABLED=0`, runtime `gcr.io/distroless/static`, non-root.
 - **docker-compose.yml**: `backend` z hotové image (`BACKEND_IMAGE`), volume na `DB_PATH`, port 8080.
 - **deploy.sh**: lokální build + push na Docker Hub, pull a restart na serveru přes SSH. Bez CI.
-- **GitLab CI**: `lint` (`golangci-lint`) → `test` (`go test ./...`) → `build` (buildx multi-arch, push do registry).
+- **GitHub Actions** (`.github/workflows/ci.yml`), při pushi na `main` a v pull requestech:
+  - `api`: `redocly lint` a kontrola, že vygenerovaný kód odpovídá kontraktu,
+  - `backend`: `golangci-lint` a `go test ./...`,
+  - `android`: unit testy a debug APK přes `./gradlew`.
+  Build a push multi-arch image se zatím neprovádí (probíhá ručně přes `deploy.sh`).
 - **Deploy**: `deploy/deploy.sh user@server` (image se buduje lokálně, push na Docker Hub).
 
 ## 12. Testovací strategie
@@ -260,7 +264,7 @@ Každý krok končí odsouhlasením a navrženou commit message.
 | 4 | `game.Score()` | Pravidla odsouhlasena, table-driven testy. |
 | 5 | Leaderboard | `GET /v1/leaderboard` + HTML stránky s OG tagy. |
 | 6 | Deploy | Dockerfile, compose, běžící instance s TLS. |
-| 7 | CI | Pipeline lint → test → build zelená. |
+| 7 | CI | Workflow `api` + `backend` + `android` zelený (lint, testy, debug build). Push image zatím mimo CI. |
 | 8 | Android skeleton | Registrace, time offset, alarm, notifikace s timeoutem, onboarding oprávnění, odeslání catche proti reálnému API. |
 
 Android je až po funkčním backendu záměrně: aplikace se testuje proti reálnému API místo mocků.
