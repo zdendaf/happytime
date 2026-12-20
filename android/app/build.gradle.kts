@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -18,6 +20,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Podpis release buildu: soubor s klíčem leží mimo repozitář (výchozí ~/.config/happytime/signing.properties,
+    // jinak `-PsigningProps=/cesta`). Klíče storeFile, storePassword, keyAlias, keyPassword. Bez souboru vznikne nepodepsaný APK.
+    val signingFile = File((project.findProperty("signingProps") as String?)
+        ?: "${System.getProperty("user.home")}/.config/happytime/signing.properties")
+    val releaseSigning = if (signingFile.isFile) {
+        val props = Properties().apply { signingFile.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = File(props.getProperty("storeFile"))
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias")
+            keyPassword = props.getProperty("keyPassword")
+        }
+    } else null
+
     buildTypes {
         debug {
             // Výchozí: emulátor -> backend na hostiteli. Přepsat lze `-PdebugApiBaseUrl=http://localhost:8080/`
@@ -31,6 +47,7 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"$base\"")
             manifestPlaceholders["usesCleartext"] = "false"
             isMinifyEnabled = false
+            signingConfig = releaseSigning
         }
     }
 

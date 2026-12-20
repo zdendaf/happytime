@@ -5,3 +5,6 @@ local.properties
 .idea/
 captures/
 .cxx/
+*.jks
+*.keystore
+signing.properties
