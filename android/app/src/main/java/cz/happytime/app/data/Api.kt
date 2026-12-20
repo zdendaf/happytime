@@ -12,12 +12,21 @@ import retrofit2.Retrofit
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import java.util.concurrent.TimeUnit
 
 // DTO podle api/openapi.yaml (ručně, drží se kontraktu; generování z OpenAPI zatím není zapojeno).
 
 @Serializable
-data class RegisterPlayerRequest(val deviceHash: String, val nickname: String, val tzOffset: Int)
+data class RegisterPlayerRequest(
+    val deviceHash: String,
+    val nickname: String,
+    val tzOffset: Int,
+    val timeZone: String? = null,
+)
+
+@Serializable
+data class SetTimeZoneRequest(val timeZone: String)
 
 @Serializable
 data class RegisterPlayerResponse(val playerId: Long, val token: String, val shareId: String)
@@ -43,6 +52,9 @@ data class ApiError(val code: String, val message: String)
 interface HappyTimeApi {
     @POST("v1/players")
     suspend fun registerPlayer(@Body body: RegisterPlayerRequest): Response<RegisterPlayerResponse>
+
+    @PUT("v1/players/me/timezone")
+    suspend fun setTimeZone(@Body body: SetTimeZoneRequest): Response<Unit>
 
     @GET("v1/time")
     suspend fun getTime(): Response<ServerTime>

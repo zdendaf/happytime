@@ -23,7 +23,7 @@ class AlarmScheduler(private val context: Context, private val prefs: Prefs) {
     fun scheduleNext(minAfterServerMs: Long = 0L): Schedule.Next? {
         if (!prefs.isRegistered) return null
         val nowServer = System.currentTimeMillis() + prefs.clockOffsetMs
-        val next = Schedule.next(maxOf(nowServer, minAfterServerMs), prefs.tzOffsetMin, prefs.luckyMinutes)
+        val next = Schedule.next(maxOf(nowServer, minAfterServerMs), prefs.serverZone(), prefs.luckyMinutes)
             ?: return null
         val triggerLocal = next.startServerMs - prefs.clockOffsetMs
 

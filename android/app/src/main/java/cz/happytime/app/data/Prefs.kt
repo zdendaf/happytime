@@ -23,6 +23,16 @@ class Prefs(context: Context) {
         get() = sp.getInt("tzOffsetMin", 0)
         set(v) = sp.edit().putInt("tzOffsetMin", v).apply()
 
+    /** IANA zóna, kterou server o hráči zná (null = jen pevný offset z registrace). */
+    var zoneName: String?
+        get() = sp.getString("zoneName", null)
+        set(v) = sp.edit().putString("zoneName", v).apply()
+
+    /** Zóna, podle které server validuje okno minuty; podle ní se plánují alarmy. */
+    fun serverZone(): java.time.ZoneId =
+        zoneName?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+            ?: java.time.ZoneOffset.ofTotalSeconds(tzOffsetMin * 60)
+
     /** server - lokální hodiny (ms). */
     var clockOffsetMs: Long
         get() = sp.getLong("clockOffsetMs", 0L)

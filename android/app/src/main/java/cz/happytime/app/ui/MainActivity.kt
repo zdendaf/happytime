@@ -40,13 +40,11 @@ import androidx.core.content.ContextCompat
 import cz.happytime.app.BuildConfig
 import cz.happytime.app.HappyTimeApp
 import cz.happytime.app.data.Outcome
-import cz.happytime.app.domain.Schedule
 import cz.happytime.app.notify.UsageReader
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.TimeZone
 
 class MainActivity : ComponentActivity() {
     /** Zvýší se v onResume, aby se po návratu z nastavení znovu přečetla oprávnění. */
@@ -130,14 +128,18 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
     LaunchedEffect(resumeTick) {
         val sync = app.repository.syncTime()
         app.repository.refreshLuckyMinutes()
-        status = if (sync is Outcome.Fail) "Server nedostupný, používám poslední známý čas." else null
+        val zone = app.repository.syncTimeZone()
+        status = when {
+            sync is Outcome.Fail -> "Server nedostupný, používám poslední známý čas."
+            zone is Outcome.Fail && zone.code == "rate_limited" ->
+                "Časovou zónu lze změnit jednou za 24 hodin; šťastné minuty zatím platí pro předchozí zónu."
+            else -> null
+        }
         val next = app.scheduler.scheduleNext()
         nextText = next?.let {
-            val fmt = SimpleDateFormat("EEEE d. M. HH:mm", Locale("cs")).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }
-            val local = it.startServerMs + app.prefs.tzOffsetMin * Schedule.MINUTE_MS
-            "${it.minute} (${fmt.format(Date(local))})"
+            val fmt = DateTimeFormatter.ofPattern("EEEE d. M. HH:mm", Locale("cs"))
+            val local = Instant.ofEpochMilli(it.startServerMs).atZone(app.prefs.serverZone())
+            "${it.minute} (${fmt.format(local)})"
         } ?: "—"
     }
 

@@ -18,6 +18,7 @@ class RescheduleReceiver : BroadcastReceiver() {
             try {
                 // Při změně času je starý offset nesmyslný; zkusit nový, jinak plánovat se starým.
                 app.repository.syncTime()
+                app.repository.syncTimeZone() // TIMEZONE_CHANGED: oznámit novou zónu serveru
                 if (app.prefs.luckyMinutes.isEmpty()) app.repository.refreshLuckyMinutes()
                 app.scheduler.scheduleNext()
             } finally {

@@ -1,44 +1,49 @@
 package cz.happytime.app.domain
 
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+
 /**
  * Čistá logika plánování, bez závislosti na Androidu.
  *
  * Všechny časy jsou Unix ms v UTC. "Serverový čas" = lokální hodiny + clockOffsetMs.
- * Šťastná minuta se počítá v pevném offsetu hráče (tzOffset z registrace), stejně jako na serveru.
+ * Šťastná minuta se počítá v zóně, kterou zná server (IANA zóna hráče včetně letního času,
+ * jinak pevný offset z registrace), aby alarm sedělo s oknem, které validuje server.
  */
 object Schedule {
     const val MINUTE_MS = 60_000L
-    private const val DAY_MS = 24 * 60 * MINUTE_MS
 
     /** Offset hodin: server - lokální, z jednoho měření (střed doby požadavku). */
     fun clockOffsetMs(localBeforeMs: Long, localAfterMs: Long, serverMs: Long): Long =
         serverMs - (localBeforeMs + (localAfterMs - localBeforeMs) / 2)
 
-    /** Začátek (serverové UTC ms) nejbližší minuty [minute] ("HH:MM") striktně po [afterServerMs]. */
-    fun nextStartMs(afterServerMs: Long, tzOffsetMin: Int, minute: String): Long {
-        val minuteOfDay = parseMinuteOfDay(minute)
-        val tzMs = tzOffsetMin * MINUTE_MS
-        val localAfter = afterServerMs + tzMs
-        val dayStart = Math.floorDiv(localAfter, DAY_MS) * DAY_MS
-        var start = dayStart + minuteOfDay * MINUTE_MS
-        if (start <= localAfter) start += DAY_MS
-        return start - tzMs
+    /** Začátek (serverové UTC ms) nejbližší minuty [minute] ("HH:MM") v zóně [zone] striktně po [afterServerMs]. */
+    fun nextStartMs(afterServerMs: Long, zone: ZoneId, minute: String): Long {
+        val time = parseTime(minute)
+        val after = Instant.ofEpochMilli(afterServerMs).atZone(zone)
+        // atZone při neexistujícím lokálním čase (přeskočená hodina) posune čas dopředu.
+        var start = after.toLocalDate().atTime(time).atZone(zone)
+        if (!start.toInstant().isAfter(after.toInstant())) {
+            start = after.toLocalDate().plusDays(1).atTime(time).atZone(zone)
+        }
+        return start.toInstant().toEpochMilli()
     }
 
     data class Next(val minute: String, val startServerMs: Long)
 
     /** Nejbližší šťastná minuta ze seznamu, nebo null při prázdném seznamu. */
-    fun next(afterServerMs: Long, tzOffsetMin: Int, minutes: List<String>): Next? =
-        minutes.map { Next(it, nextStartMs(afterServerMs, tzOffsetMin, it)) }
+    fun next(afterServerMs: Long, zone: ZoneId, minutes: List<String>): Next? =
+        minutes.map { Next(it, nextStartMs(afterServerMs, zone, it)) }
             .minByOrNull { it.startServerMs }
 
     /** Za jak dlouho má notifikace zmizet; <= 0 znamená, že minuta už skončila. */
     fun timeoutMs(startServerMs: Long, nowServerMs: Long): Long =
         startServerMs + MINUTE_MS - nowServerMs
 
-    private fun parseMinuteOfDay(minute: String): Long {
+    private fun parseTime(minute: String): LocalTime {
         val m = Regex("^([01][0-9]|2[0-3]):([0-5][0-9])$").matchEntire(minute)
             ?: throw IllegalArgumentException("Neplatná minuta: $minute")
-        return m.groupValues[1].toLong() * 60 + m.groupValues[2].toLong()
+        return LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
     }
 }
