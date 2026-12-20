@@ -75,10 +75,6 @@ func (s *Server) GetTime(_ context.Context, _ api.GetTimeRequestObject) (api.Get
 
 // Zatím neimplementováno (krok 5) – vrací 501.
 
-func (s *Server) GetLeaderboard(context.Context, api.GetLeaderboardRequestObject) (api.GetLeaderboardResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (s *Server) GetLeaderboardPage(context.Context, api.GetLeaderboardPageRequestObject) (api.GetLeaderboardPageResponseObject, error) {
 	return nil, errNotImplemented
 }
