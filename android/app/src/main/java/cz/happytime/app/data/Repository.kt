@@ -39,6 +39,26 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
         return res
     }
 
+    /** Vytvoří propojovací kód pro přenos účtu na jiné zařízení. */
+    suspend fun createLinkCode(): Outcome<LinkCode> = call { api.createLinkCode() }
+
+    /** Napojí toto zařízení na existující účet podle kódu ze starého zařízení. */
+    suspend fun link(code: String, deviceId: String): Outcome<LinkResult> {
+        val tz = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+        val zone = DeviceZone.ianaOrNull()
+        val res = call {
+            api.linkDevice(LinkDeviceRequest(code, sha256Hex("happytime:$deviceId"), tz, zone))
+        }
+        if (res is Outcome.Ok) {
+            prefs.zoneName = zone
+            prefs.token = res.value.token
+            prefs.shareId = res.value.shareId
+            prefs.nickname = res.value.nickname
+            prefs.tzOffsetMin = tz
+        }
+        return res
+    }
+
     /**
      * Oznámí serveru aktuální IANA zónu zařízení, pokud se liší od té, kterou server zná.
      * Server povoluje změnu jednou za 24 h (429 rate_limited); do úspěchu pro něj platí zóna,

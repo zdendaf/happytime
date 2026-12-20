@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,17 +42,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cz.happytime.app.BuildConfig
 import cz.happytime.app.HappyTimeApp
 import cz.happytime.app.data.CatchResult
 import cz.happytime.app.data.Outcome
+import cz.happytime.app.data.LinkCode
 import cz.happytime.app.domain.CatchMessages
+import cz.happytime.app.domain.LinkMessages
 import cz.happytime.app.domain.PatternLabel
 import cz.happytime.app.usage.UsageReader
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +76,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             HappyTheme {
                 var registered by remember { mutableStateOf(app.prefs.isRegistered) }
-                if (registered) HomeScreen(app, resumeTick) else RegisterScreen(app) { registered = true }
+                var notice by remember { mutableStateOf<String?>(null) }
+                if (registered) {
+                    HomeScreen(app, resumeTick) {
+                        // Token přestal platit (typicky: účet se přenesl na jiné zařízení).
+                        app.prefs.clear()
+                        notice = "Účet byl přenesen na jiné zařízení nebo přestal platit. Zaregistruj se znovu nebo zadej propojovací kód."
+                        registered = false
+                    }
+                } else {
+                    RegisterScreen(app, notice) { notice = null; registered = true }
+                }
             }
         }
     }
@@ -113,16 +129,19 @@ private fun Brand(subtitle: String) {
 }
 
 @Composable
-private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
+private fun RegisterScreen(app: HappyTimeApp, notice: String?, onDone: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var nickname by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val valid = nickname.trim().length in 2..24
+    var linking by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
 
     Screen {
         Brand("Chyť šťastnou minutu, odlož telefon.")
+        notice?.let { GlassCard(Modifier.fillMaxWidth()) { Text(it) } }
         GlassCard(Modifier.fillMaxWidth()) {
         Text(
             "Některé minuty dne mají zajímavé číslice. Nikdo tě na ně neupozorní: všimni si sám, " +
@@ -165,6 +184,44 @@ private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
             },
         ) { Text(if (busy) "Registruji…" else "Začít hrát") }
         }
+
+        GlassCard(Modifier.fillMaxWidth()) {
+            if (!linking) {
+                Text("Už hraješ na jiném zařízení?", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { linking = true }) { Text("Mám propojovací kód") }
+            } else {
+                Text("Propojení s existujícím účtem", style = MaterialTheme.typography.titleMedium)
+                Text("Ve staré aplikaci vytvoř propojovací kód a opiš ho sem.", color = Soft, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = LinkMessages.format(code),
+                    onValueChange = { code = LinkMessages.normalize(it) },
+                    label = { Text("Kód (6 číslic)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    enabled = code.length == 6 && !busy,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = accentButton(),
+                    onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
+                            when (val r = app.repository.link(code, deviceId)) {
+                                is Outcome.Ok -> onDone()
+                                is Outcome.Fail -> error = LinkMessages.failure(r.code, r.retryAfterSec)
+                            }
+                            busy = false
+                        }
+                    },
+                ) { Text(if (busy) "Propojuji…" else "Propojit") }
+            }
+        }
     }
 }
 
@@ -193,7 +250,7 @@ private fun describeFailure(r: Outcome.Fail): String = when (r.code) {
 }
 
 @Composable
-private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
+private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onSignedOut: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
@@ -216,6 +273,7 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
     // podle ní určuje, jaká je u hráče minuta.
     LaunchedEffect(resumeTick) {
         val zone = app.repository.syncTimeZone()
+        if (zone is Outcome.Fail && zone.code == "unauthorized") onSignedOut()
         status = if (zone is Outcome.Fail && zone.code == "rate_limited") {
             "Časovou zónu lze změnit jednou za 24 hodin; server zatím počítá čas podle předchozí zóny."
         } else {
@@ -245,6 +303,7 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
                         last = when (val r = app.repository.catchNow(usage)) {
                             is Outcome.Ok -> TapResult.Caught(r.value)
                             is Outcome.Fail -> {
+                                if (r.code == "unauthorized") onSignedOut()
                                 val wait = r.retryAfterSec ?: 0
                                 if (wait > 0) lockedUntil = SystemClock.elapsedRealtime() + wait * 1000L
                                 TapResult.Missed(describeFailure(r))
@@ -303,6 +362,8 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
             }
         }
 
+        LinkDeviceCard(app, onSignedOut)
+
         val shareUrl = BuildConfig.API_BASE_URL + "p/" + app.prefs.shareId
         GlassCard(Modifier.fillMaxWidth()) {
             Text("Tvoje veřejná stránka", style = MaterialTheme.typography.titleMedium)
@@ -317,6 +378,74 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
                     context.startActivity(Intent.createChooser(send, null))
                 }) { Text("Sdílet") }
             }
+        }
+    }
+}
+
+/** Propojovací kód pro přenos účtu na jiné zařízení: 6 číslic s odpočtem platnosti. */
+@Composable
+private fun LinkDeviceCard(app: HappyTimeApp, onSignedOut: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf<LinkCode?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var expiresAt by remember { mutableLongStateOf(0L) }
+    var remainingSec by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(expiresAt) {
+        while (expiresAt > 0) {
+            val ms = expiresAt - SystemClock.elapsedRealtime()
+            remainingSec = if (ms > 0) ((ms + 999) / 1000).toInt() else 0
+            if (remainingSec == 0) {
+                code = null
+                break
+            }
+            delay(250)
+        }
+    }
+
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text("Hrát na jiném zařízení", style = MaterialTheme.typography.titleMedium)
+        val c = code
+        if (c == null) {
+            Text(
+                "Vytvoř propojovací kód a zadej ho v aplikaci na novém zařízení. Účet se přenese a tato aplikace se odhlásí.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Soft,
+            )
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        when (val r = app.repository.createLinkCode()) {
+                            is Outcome.Ok -> {
+                                code = r.value
+                                expiresAt = SystemClock.elapsedRealtime() + r.value.expiresInSec * 1000L
+                            }
+                            is Outcome.Fail -> {
+                                if (r.code == "unauthorized") onSignedOut()
+                                error = LinkMessages.failure(r.code, r.retryAfterSec)
+                            }
+                        }
+                        busy = false
+                    }
+                },
+            ) { Text(if (busy) "…" else "Propojovací kód") }
+        } else {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                LinkMessages.format(c.code),
+                style = MaterialTheme.typography.headlineMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp)),
+            )
+            Text(
+                "Platí ještě ${CatchMessages.countdown(remainingSec)} a lze ho použít jen jednou. Nikomu ho neposílej.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Soft,
+            )
         }
     }
 }

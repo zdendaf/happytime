@@ -18,7 +18,10 @@ import (
 	"github.com/zdendaf/happytime/backend/internal/store"
 )
 
-var deviceHashRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	deviceHashRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	linkCodeRe   = regexp.MustCompile(`^[0-9]{6}$`)
+)
 
 const (
 	nicknameMin = 2

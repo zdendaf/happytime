@@ -75,6 +75,7 @@ happytime/
 |---|---|
 | B-1 | `POST /v1/players` vytvoří anonymního hráče, vrátí `playerId`, `token`, `shareId`. Opakovaná registrace se stejným `deviceHash` vrací chybu 409 (token se znovu nevydává). |
 | B-2 | Token je náhodný (min. 256 bitů), v DB je pouze jeho hash. Autentizace hlavičkou `Authorization: Bearer <token>`. |
+| B-14 | Přenos účtu na jiné zařízení: přihlášený hráč vytvoří jednorázový 6místný kód (`POST /v1/players/me/link-code`, platí 5 min, nový kód ruší předchozí, max 5 žádostí/min). Na novém zařízení `POST /v1/players/link` (bez auth) kód vymění za nový token téhož hráče: v jedné transakci se spotřebuje kód, hráči se přepíše `device_hash` i token a starý token přestane platit (staré zařízení se odhlásí). Zařízení, které už má vlastní účet, dostane 409 `device_registered` (kód zůstává platný). Špatný, prošlý i použitý kód vrací stejné 400 `invalid_code`. |
 | B-3 | `GET /v1/time` vrací serverový UTC čas v ms. Nevyžaduje autentizaci. |
 | B-4 | Šťastné minuty server odvozuje pravidly z číslic času (sekce 8); seznam se klientům neprozrazuje. |
 | B-5 | `POST /v1/catches` určí podle serverového času a zóny hráče aktuální minutu; je-li šťastná, uloží zachycení se skóre podle vzoru (a volitelného bonusu za `usageMinutes` z těla), jinak vrátí 422 `not_lucky_minute`. Záporné `usageMinutes` je 400, hodnota nad 60 se omezí na 60. |
@@ -251,6 +252,7 @@ Během cooldownu server odmítne každé klepnutí, i v šťastné minutě (429 
 - Automatizace: rate limit 10 požadavků/min chrání jen API před zahlcením. Mačkání tlačítka naslepo a hádání šťastných minut brzdí trest za chybná klepnutí (cooldown a penalizace, B-13). **Neřeší** skript, který zná pravidla (sekce 8) a volá API jen v šťastných minutách: ten žádnou chybu neudělá. Proti tomu by pomohlo ověření, že volá skutečná aplikace na skutečném zařízení (Play Integrity); mimo rozsah MVP.
 - Token a device ID se v DB ukládají jen jako hash; `shareId` je náhodný a odděluje veřejnou identitu od interního ID.
 - Rate limiting per token na `POST /v1/catches`.
+- Propojovací kód (B-14): 6 číslic jde zkoušet, proto platí jen 5 minut, je jednorázový, v DB je jen hash a špatné pokusy se omezují (5 / 10 min na adresu klienta, 30 / 10 min globálně; adresa = poslední hodnota `X-Forwarded-For`, kterou přidává naše proxy; 409 `device_registered` se počítá jako pokus, aby nebyl věštírnou platných kódů). Důsledek globálního limitu: útočník může propojování dočasně zablokovat všem. Po přenosu se starý `device_hash` uvolní, takže starý telefon může založit nový účet (jako by byl druhý telefon). Ztracený telefon (obnova bez starého zařízení) tím vyřešen není.
 - Přezdívka: 2–24 znaků, escapování při renderu, základní filtr řídicích znaků.
 - Veřejně se zobrazuje pouze přezdívka, skóre a datum zachycení.
 - Soukromí (GDPR): neukládá se e-mail, jméno ani seznam aplikací; aplikace čte používání telefonu jen s výslovným svolením hráče a odesílá pouze počet minut (bez seznamu aplikací). Je třeba doplnit stránku se zásadami zpracování dat (před veřejným vydáním).
@@ -326,6 +328,6 @@ Android je až po funkčním backendu záměrně: aplikace se testuje proti reá
 | 3 | Doména pro API a web. | Nutná pro TLS a OG URL; blokuje krok 6. |
 | 4 | Šťastná minuta v lokálním čase hráče, nebo globálně v jedné zóně. | **Rozhodnuto**: lokální čas, pevný `tz_offset` z registrace. Změnu zóny řeší otázka 8. |
 | 5 | Okno měření usage. | **Rozhodnuto**: posledních 60 min před klepnutím; server `usageMinutes` omezí na 60. |
-| 6 | Obnova účtu při přeinstalaci (device hash vs. nový hráč). | Návrh pro MVP: nový hráč, bez obnovy. |
+| 6 | Obnova účtu při přeinstalaci / ztraceném telefonu. | Přenos ze starého zařízení řeší B-14; obnova bez starého zařízení (trvalý záložní kód) zatím ne. |
 | 7 | Frekvence šťastných minut za den a jejich seznam. | **Rozhodnuto**: 143 minut denně odvozených pravidly (sekce 8), bez notifikací; rate limit 10/min. Pravidla a body se mění na jednom místě v `internal/game`. |
 | 8 | Změna `tz_offset` po registraci (letní čas, cestování). | **Rozhodnuto a implementováno**: server ukládá IANA zónu hráče (`players.tz_name`) a okno minuty počítá v ní, takže letní čas řeší sám. Klient zónu posílá při registraci (`timeZone`) a při změně přes `PUT /v1/players/me/timezone`; jiná zóna je povolena nejvýše jednou za 24 h (jinak 429 `rate_limited`), stejná zóna je no-op. Starší hráči bez zóny dál používají pevný `tz_offset`, dokud aplikace zónu neoznámí. Android zónu posílá při návratu do popředí. Binárka obsahuje `time/tzdata` (distroless image nemá data zón). |

@@ -45,6 +45,15 @@ data class CatchResult(
     val receivedAtMs: Long,
 )
 
+@Serializable
+data class LinkCode(val code: String, val expiresInSec: Int)
+
+@Serializable
+data class LinkDeviceRequest(val code: String, val deviceHash: String, val tzOffset: Int, val timeZone: String? = null)
+
+@Serializable
+data class LinkResult(val playerId: Long, val token: String, val shareId: String, val nickname: String)
+
 /** Chyba z API; `retryAfterSec`, `penalty` a `freeMissesLeft` posílá server u `not_lucky_minute` a `cooldown`. */
 @Serializable
 data class ApiError(
@@ -61,6 +70,14 @@ interface HappyTimeApi {
 
     @PUT("v1/players/me/timezone")
     suspend fun setTimeZone(@Body body: SetTimeZoneRequest): Response<Unit>
+
+    /** Jednorázový 6místný kód pro přenos účtu na jiné zařízení (platí 5 minut). */
+    @POST("v1/players/me/link-code")
+    suspend fun createLinkCode(): Response<LinkCode>
+
+    /** Bez přihlášení: výměnou za kód vydá tomuto zařízení token existujícího hráče. */
+    @POST("v1/players/link")
+    suspend fun linkDevice(@Body body: LinkDeviceRequest): Response<LinkResult>
 
     /** Server sám určí aktuální minutu hráče; klient posílá jen volitelný agregát používání telefonu. */
     @POST("v1/catches")

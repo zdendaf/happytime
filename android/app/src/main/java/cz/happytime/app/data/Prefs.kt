@@ -28,5 +28,8 @@ class Prefs(context: Context) {
         get() = sp.getString("zoneName", null)
         set(v) = sp.edit().putString("zoneName", v).apply()
 
+    /** Zapomene účet na tomto zařízení (po přenosu na jiné zařízení nebo neplatném tokenu). */
+    fun clear() = sp.edit().clear().apply()
+
     val isRegistered: Boolean get() = token != null
 }

@@ -54,6 +54,7 @@ const (
 	AlreadyCaught    ErrorCode = "already_caught"
 	Cooldown         ErrorCode = "cooldown"
 	DeviceRegistered ErrorCode = "device_registered"
+	InvalidCode      ErrorCode = "invalid_code"
 	InvalidRequest   ErrorCode = "invalid_request"
 	NotLuckyMinute   ErrorCode = "not_lucky_minute"
 	RateLimited      ErrorCode = "rate_limited"
@@ -69,6 +70,8 @@ func (e ErrorCode) Valid() bool {
 	case Cooldown:
 		return true
 	case DeviceRegistered:
+		return true
+	case InvalidCode:
 		return true
 	case InvalidRequest:
 		return true
@@ -210,6 +213,38 @@ type LeaderboardEntry struct {
 // LeaderboardPeriod defines model for LeaderboardPeriod.
 type LeaderboardPeriod string
 
+// LinkCode defines model for LinkCode.
+type LinkCode struct {
+	Code string `json:"code"`
+
+	// ExpiresInSec Za kolik sekund kód vyprší.
+	ExpiresInSec int `json:"expiresInSec"`
+}
+
+// LinkDeviceRequest defines model for LinkDeviceRequest.
+type LinkDeviceRequest struct {
+	Code string `json:"code"`
+
+	// DeviceHash Hash device ID nového zařízení (hex SHA-256).
+	DeviceHash string `json:"deviceHash"`
+
+	// TimeZone IANA název časové zóny, např. `Europe/Prague`.
+	//
+	// Example: Europe/Prague
+	TimeZone *TimeZoneName `json:"timeZone,omitempty"`
+	TzOffset int           `json:"tzOffset"`
+}
+
+// LinkResult defines model for LinkResult.
+type LinkResult struct {
+	Nickname string `json:"nickname"`
+	PlayerId int64  `json:"playerId"`
+	ShareId  string `json:"shareId"`
+
+	// Token Nový Bearer token, vrací se jen jednou.
+	Token string `json:"token"`
+}
+
 // MissError defines model for MissError.
 type MissError struct {
 	// Code Vždy `not_lucky_minute`.
@@ -285,6 +320,9 @@ type CreateCatchJSONRequestBody = CreateCatchRequest
 // RegisterPlayerJSONRequestBody defines body for RegisterPlayer for application/json ContentType.
 type RegisterPlayerJSONRequestBody = RegisterPlayerRequest
 
+// LinkDeviceJSONRequestBody defines body for LinkDevice for application/json ContentType.
+type LinkDeviceJSONRequestBody = LinkDeviceRequest
+
 // SetPlayerTimeZoneJSONRequestBody defines body for SetPlayerTimeZone for application/json ContentType.
 type SetPlayerTimeZoneJSONRequestBody = SetTimeZoneRequest
 
@@ -311,6 +349,12 @@ type ServerInterface interface {
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(w http.ResponseWriter, r *http.Request)
+	// LinkDevice Přenos existujícího účtu na toto zařízení
+	// (POST /v1/players/link)
+	LinkDevice(w http.ResponseWriter, r *http.Request)
+	// CreateLinkCode Propojovací kód pro přenos účtu na jiné zařízení
+	// (POST /v1/players/me/link-code)
+	CreateLinkCode(w http.ResponseWriter, r *http.Request)
 	// SetPlayerTimeZone Nastavení časové zóny hráče
 	// (PUT /v1/players/me/timezone)
 	SetPlayerTimeZone(w http.ResponseWriter, r *http.Request)
@@ -361,6 +405,18 @@ func (_ Unimplemented) GetLeaderboard(w http.ResponseWriter, r *http.Request, pa
 // RegisterPlayer Anonymní registrace hráče
 // (POST /v1/players)
 func (_ Unimplemented) RegisterPlayer(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// LinkDevice Přenos existujícího účtu na toto zařízení
+// (POST /v1/players/link)
+func (_ Unimplemented) LinkDevice(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateLinkCode Propojovací kód pro přenos účtu na jiné zařízení
+// (POST /v1/players/me/link-code)
+func (_ Unimplemented) CreateLinkCode(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -540,6 +596,34 @@ func (siw *ServerInterfaceWrapper) RegisterPlayer(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// LinkDevice operation middleware
+func (siw *ServerInterfaceWrapper) LinkDevice(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LinkDevice(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateLinkCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateLinkCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLinkCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetPlayerTimeZone operation middleware
 func (siw *ServerInterfaceWrapper) SetPlayerTimeZone(w http.ResponseWriter, r *http.Request) {
 
@@ -687,6 +771,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/players", wrapper.RegisterPlayer)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/players/me/link-code", wrapper.CreateLinkCode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/players/link", wrapper.LinkDevice)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/v1/players/me/timezone", wrapper.SetPlayerTimeZone)
@@ -1044,6 +1134,119 @@ func (response RegisterPlayer409JSONResponse) VisitRegisterPlayerResponse(w http
 	return err
 }
 
+type LinkDeviceRequestObject struct {
+	Body *LinkDeviceJSONRequestBody
+}
+
+type LinkDeviceResponseObject interface {
+	VisitLinkDeviceResponse(w http.ResponseWriter) error
+}
+
+type LinkDevice201JSONResponse LinkResult
+
+func (response LinkDevice201JSONResponse) VisitLinkDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkDevice400JSONResponse struct{ ErrorJSONResponse }
+
+func (response LinkDevice400JSONResponse) VisitLinkDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkDevice409JSONResponse Error
+
+func (response LinkDevice409JSONResponse) VisitLinkDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkDevice429JSONResponse CooldownError
+
+func (response LinkDevice429JSONResponse) VisitLinkDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLinkCodeRequestObject struct {
+}
+
+type CreateLinkCodeResponseObject interface {
+	VisitCreateLinkCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateLinkCode201JSONResponse LinkCode
+
+func (response CreateLinkCode201JSONResponse) VisitCreateLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLinkCode401JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateLinkCode401JSONResponse) VisitCreateLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLinkCode429JSONResponse CooldownError
+
+func (response CreateLinkCode429JSONResponse) VisitCreateLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetPlayerTimeZoneRequestObject struct {
 	Body *SetPlayerTimeZoneJSONRequestBody
 }
@@ -1146,6 +1349,12 @@ type StrictServerInterface interface {
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(ctx context.Context, request RegisterPlayerRequestObject) (RegisterPlayerResponseObject, error)
+	// LinkDevice Přenos existujícího účtu na toto zařízení
+	// (POST /v1/players/link)
+	LinkDevice(ctx context.Context, request LinkDeviceRequestObject) (LinkDeviceResponseObject, error)
+	// CreateLinkCode Propojovací kód pro přenos účtu na jiné zařízení
+	// (POST /v1/players/me/link-code)
+	CreateLinkCode(ctx context.Context, request CreateLinkCodeRequestObject) (CreateLinkCodeResponseObject, error)
 	// SetPlayerTimeZone Nastavení časové zóny hráče
 	// (PUT /v1/players/me/timezone)
 	SetPlayerTimeZone(ctx context.Context, request SetPlayerTimeZoneRequestObject) (SetPlayerTimeZoneResponseObject, error)
@@ -1378,6 +1587,61 @@ func (sh *strictHandler) RegisterPlayer(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RegisterPlayerResponseObject); ok {
 		if err := validResponse.VisitRegisterPlayerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LinkDevice operation middleware
+func (sh *strictHandler) LinkDevice(w http.ResponseWriter, r *http.Request) {
+	var request LinkDeviceRequestObject
+
+	var body LinkDeviceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.LinkDevice(ctx, request.(LinkDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LinkDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LinkDeviceResponseObject); ok {
+		if err := validResponse.VisitLinkDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateLinkCode operation middleware
+func (sh *strictHandler) CreateLinkCode(w http.ResponseWriter, r *http.Request) {
+	var request CreateLinkCodeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateLinkCode(ctx, request.(CreateLinkCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateLinkCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateLinkCodeResponseObject); ok {
+		if err := validResponse.VisitCreateLinkCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

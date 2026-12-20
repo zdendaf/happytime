@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	nethttp "net/http"
+	"time"
 
 	"github.com/zdendaf/happytime/backend/internal/api"
 	"github.com/zdendaf/happytime/backend/internal/notify"
@@ -19,10 +20,12 @@ type Server struct {
 	clock timesync.Clock
 	log   *slog.Logger
 
-	publicURL    string
-	catchLimiter *rateLimiter
-	backdrop     nethttp.Handler // pozadí webu (/bg.jpg); nil = web bez fotky
-	notifier     CatchNotifier   // oznámení o zachycení (Discord); nil = nic se neposílá
+	publicURL       string
+	catchLimiter    *rateLimiter
+	linkCodeLimiter *rateLimiter    // žádosti o propojovací kód (per hráč)
+	linkFails       *failLimiter    // neplatné kódy (per IP a globálně)
+	backdrop        nethttp.Handler // pozadí webu (/bg.jpg); nil = web bez fotky
+	notifier        CatchNotifier   // oznámení o zachycení (Discord); nil = nic se neposílá
 }
 
 // CatchNotifier přijímá oznámení o úspěšném zachycení; nesmí blokovat.
@@ -39,7 +42,8 @@ func (s *Server) WithNotifier(n CatchNotifier) *Server {
 var _ api.StrictServerInterface = (*Server)(nil)
 
 func NewServer(st *store.Store, clock timesync.Clock, log *slog.Logger, publicURL string) *Server {
-	return &Server{store: st, clock: clock, log: log, publicURL: publicURL, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow)}
+	return &Server{store: st, clock: clock, log: log, publicURL: publicURL, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow),
+		linkCodeLimiter: newRateLimiter(linkCodeRequests, time.Minute), linkFails: newFailLimiter(linkFailWindow)}
 }
 
 // WithBackdrop zapne měnící se fotku na pozadí webových stránek.
@@ -71,7 +75,7 @@ func (s *Server) Handler() nethttp.Handler {
 		mux.Handle("/", h)
 		h = mux
 	}
-	return securityHeaders(h)
+	return securityHeaders(withClientIP(h))
 }
 
 func writeError(w nethttp.ResponseWriter, status int, code api.ErrorCode, msg string) {

@@ -65,6 +65,67 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
 
+  /v1/players/me/link-code:
+    post:
+      tags: [players]
+      operationId: createLinkCode
+      summary: Propojovací kód pro přenos účtu na jiné zařízení
+      description: |
+        Vytvoří jednorázový 6místný kód platný 5 minut; dřívější nepoužitý kód
+        hráče tím přestane platit. Kód zadá hráč na novém zařízení (`/v1/players/link`).
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Kód vytvořen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkCode"
+        "401":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: Příliš časté žádosti o kód
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CooldownError"
+
+  /v1/players/link:
+    post:
+      tags: [players]
+      operationId: linkDevice
+      security: []
+      summary: Přenos existujícího účtu na toto zařízení
+      description: |
+        Výměnou za platný propojovací kód vydá tomuto zařízení nový token existujícího
+        hráče; dosavadní token (a tím i staré zařízení) přestane platit. Zařízení, které
+        už má vlastní účet, dostane 409 `device_registered`. Špatný, prošlý i použitý kód
+        končí stejným 400 `invalid_code`; počet pokusů je omezen (429).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkDeviceRequest"
+      responses:
+        "201":
+          description: Zařízení propojeno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          description: Příliš mnoho neplatných pokusů
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CooldownError"
+
   /v1/players/me/timezone:
     put:
       tags: [players]
@@ -290,6 +351,7 @@ components:
             - invalid_request
             - unauthorized
             - device_registered
+            - invalid_code
             - already_caught
             - cooldown
             - not_lucky_minute
@@ -349,6 +411,50 @@ components:
         shareId:
           type: string
           description: Veřejný náhodný identifikátor pro URL `/p/{shareId}`.
+
+    LinkCode:
+      type: object
+      required: [code, expiresInSec]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+        expiresInSec:
+          type: integer
+          description: Za kolik sekund kód vyprší.
+
+    LinkDeviceRequest:
+      type: object
+      required: [code, deviceHash, tzOffset]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+        deviceHash:
+          type: string
+          description: Hash device ID nového zařízení (hex SHA-256).
+          pattern: "^[0-9a-f]{64}$"
+        tzOffset:
+          type: integer
+          minimum: -720
+          maximum: 840
+        timeZone:
+          $ref: "#/components/schemas/TimeZoneName"
+
+    LinkResult:
+      type: object
+      required: [playerId, token, shareId, nickname]
+      properties:
+        playerId:
+          type: integer
+          format: int64
+        token:
+          type: string
+          description: Nový Bearer token, vrací se jen jednou.
+        shareId:
+          type: string
+        nickname:
+          type: string
 
     ServerTime:
       type: object
