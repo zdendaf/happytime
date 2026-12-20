@@ -7,9 +7,16 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,11 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +40,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import cz.happytime.app.BuildConfig
 import cz.happytime.app.HappyTimeApp
@@ -53,13 +65,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val app = application as HappyTimeApp
         setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    var registered by remember { mutableStateOf(app.prefs.isRegistered) }
-                    if (registered) HomeScreen(app, resumeTick) else RegisterScreen(app) { registered = true }
-                }
+            HappyTheme {
+                var registered by remember { mutableStateOf(app.prefs.isRegistered) }
+                if (registered) HomeScreen(app, resumeTick) else RegisterScreen(app) { registered = true }
             }
         }
     }
@@ -67,6 +78,37 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick++
+    }
+}
+
+/** Fotka na pozadí, na ní vycentrovaný sloupec o maximální šířce (mobil i tablet). */
+@Composable
+private fun Screen(content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        PhotoBackground(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Brand(subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Šťastný ") }
+                append("čas")
+            },
+            style = MaterialTheme.typography.headlineMedium.merge(OnPhotoShadow),
+            color = Color.White,
+        )
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium.merge(OnPhotoShadow), color = Color.White.copy(alpha = 0.9f))
     }
 }
 
@@ -79,15 +121,18 @@ private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val valid = nickname.trim().length in 2..24
 
-    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Šťastný čas", style = MaterialTheme.typography.headlineMedium)
+    Screen {
+        Brand("Chyť šťastnou minutu, odlož telefon.")
+        GlassCard(Modifier.fillMaxWidth()) {
         Text(
             "Některé minuty dne mají zajímavé číslice. Nikdo tě na ně neupozorní: všimni si sám, " +
                 "že nastal šťastný čas, a hned v tu chvíli klepni na tlačítko. " +
                 "Čím vzácnější číslice, tím víc bodů; kdo před tím nepoužíval telefon, dostane bonus. " +
                 "Klepnutí mimo šťastný čas se trestá: " +
                 "tři chyby denně jsou zdarma, každá další stojí body a na chvíli zamkne tlačítko.",
+            style = MaterialTheme.typography.bodyMedium,
         )
+        Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = nickname,
             onValueChange = { nickname = it.take(24) },
@@ -95,9 +140,12 @@ private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+        Spacer(Modifier.height(16.dp))
         Button(
             enabled = valid && !busy,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = accentButton(),
             onClick = {
                 busy = true
                 error = null
@@ -116,8 +164,17 @@ private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
                 }
             },
         ) { Text(if (busy) "Registruji…" else "Začít hrát") }
+        }
     }
 }
+
+@Composable
+private fun accentButton() = ButtonDefaults.buttonColors(
+    containerColor = Accent,
+    contentColor = Ink,
+    disabledContainerColor = Color.White.copy(alpha = 0.6f),
+    disabledContentColor = Soft,
+)
 
 /** Výsledek posledního klepnutí: buď chycená minuta, nebo důvod, proč nevyšla. */
 private sealed interface TapResult {
@@ -166,69 +223,80 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
         }
     }
 
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("Ahoj, ${app.prefs.nickname}", style = MaterialTheme.typography.headlineMedium)
-        status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-        Text("Všimni si šťastného času a klepni. Nápověda nebude.")
-        Button(
-            enabled = !busy && remainingSec == 0,
-            modifier = Modifier.fillMaxWidth().height(96.dp),
-            onClick = {
-                busy = true
-                scope.launch {
-                    // Volitelný bonus: počet minut používání telefonu za poslední hodinu (bez oprávnění null).
-                    val usage = withContext(Dispatchers.Default) { UsageReader.minutesInLastHour(context) }
-                    last = when (val r = app.repository.catchNow(usage)) {
-                        is Outcome.Ok -> TapResult.Caught(r.value)
-                        is Outcome.Fail -> {
-                            val wait = r.retryAfterSec ?: 0
-                            if (wait > 0) lockedUntil = SystemClock.elapsedRealtime() + wait * 1000L
-                            TapResult.Missed(describeFailure(r))
-                        }
-                    }
-                    busy = false
-                }
-            },
-        ) {
-            val label = when {
-                busy -> "…"
-                remainingSec > 0 -> "Zkus to za ${CatchMessages.countdown(remainingSec)}"
-                else -> "Chytit!"
-            }
-            Text(label, style = MaterialTheme.typography.headlineMedium)
+    Screen {
+        Brand("Ahoj, ${app.prefs.nickname}")
+        status?.let {
+            GlassCard(Modifier.fillMaxWidth()) { Text(it, color = MaterialTheme.colorScheme.error) }
         }
 
-        when (val l = last) {
-            is TapResult.Caught -> Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Chyceno! ${l.result.luckyMinute}", style = MaterialTheme.typography.titleLarge)
-                    Text("${PatternLabel.of(l.result.pattern)}: ${CatchMessages.points(l.result.baseScore, l.result.usageMultiplier, l.result.score)}")
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Všimni si šťastného času a klepni. Nápověda nebude.", color = Soft)
+            Spacer(Modifier.height(16.dp))
+            Button(
+                enabled = !busy && remainingSec == 0,
+                modifier = Modifier.fillMaxWidth().height(96.dp),
+                shape = MaterialTheme.shapes.large,
+                colors = accentButton(),
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        // Volitelný bonus: počet minut používání telefonu za poslední hodinu (bez oprávnění null).
+                        val usage = withContext(Dispatchers.Default) { UsageReader.minutesInLastHour(context) }
+                        last = when (val r = app.repository.catchNow(usage)) {
+                            is Outcome.Ok -> TapResult.Caught(r.value)
+                            is Outcome.Fail -> {
+                                val wait = r.retryAfterSec ?: 0
+                                if (wait > 0) lockedUntil = SystemClock.elapsedRealtime() + wait * 1000L
+                                TapResult.Missed(describeFailure(r))
+                            }
+                        }
+                        busy = false
+                    }
+                },
+            ) {
+                val label = when {
+                    busy -> "…"
+                    remainingSec > 0 -> "Zkus to za ${CatchMessages.countdown(remainingSec)}"
+                    else -> "Chytit!"
                 }
+                Text(label, style = MaterialTheme.typography.headlineMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)))
             }
-            is TapResult.Missed -> Text(l.message, color = MaterialTheme.colorScheme.error)
-            null -> {}
+
+            when (val l = last) {
+                is TapResult.Caught -> {
+                    Spacer(Modifier.height(16.dp))
+                    Text("Chyceno! ${l.result.luckyMinute}", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "${PatternLabel.of(l.result.pattern)}: ${CatchMessages.points(l.result.baseScore, l.result.usageMultiplier, l.result.score)}",
+                        color = Soft,
+                    )
+                }
+                is TapResult.Missed -> {
+                    Spacer(Modifier.height(16.dp))
+                    Text(l.message, color = MaterialTheme.colorScheme.error)
+                }
+                null -> {}
+            }
         }
 
         // Dobrovolný bonus za nepoužívání telefonu; stav oprávnění se čte znovu po návratu z nastavení.
         val usageGranted = remember(resumeTick) { UsageReader.hasAccess(context) }
-        Card(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Bonus za klid (volitelné)", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Čím méně jsi za poslední hodinu telefon používal, tím víc bodů (až ×2). " +
                             "Posílá se jen počet minut, nikdy seznam aplikací.",
                         style = MaterialTheme.typography.bodySmall,
+                        color = Soft,
                     )
                 }
+                Spacer(Modifier.width(12.dp))
                 if (usageGranted) {
-                    Text("✓")
+                    Text("✓", style = MaterialTheme.typography.titleLarge, color = Accent)
                 } else {
-                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) {
+                    OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) {
                         Text("Povolit")
                     }
                 }
@@ -236,16 +304,19 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
         }
 
         val shareUrl = BuildConfig.API_BASE_URL + "p/" + app.prefs.shareId
-        Text("Tvoje veřejná stránka", style = MaterialTheme.typography.titleMedium)
-        Text(shareUrl, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shareUrl)))
-            }) { Text("Otevřít") }
-            OutlinedButton(onClick = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareUrl)
-                context.startActivity(Intent.createChooser(send, null))
-            }) { Text("Sdílet") }
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Tvoje veřejná stránka", style = MaterialTheme.typography.titleMedium)
+            Text(shareUrl, style = MaterialTheme.typography.bodySmall, color = Soft)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shareUrl)))
+                }) { Text("Otevřít") }
+                OutlinedButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareUrl)
+                    context.startActivity(Intent.createChooser(send, null))
+                }) { Text("Sdílet") }
+            }
         }
     }
 }
