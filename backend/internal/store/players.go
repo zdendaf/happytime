@@ -131,7 +131,9 @@ func (s *Store) PlayerSummaryByShareID(ctx context.Context, shareID string) (Pla
 		return PlayerSummary{}, fmt.Errorf("select player: %w", err)
 	}
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(score), 0), COUNT(*) FROM catches WHERE player_id = ?`, playerID).
+		`SELECT MAX(0, COALESCE(SUM(score), 0) - COALESCE((SELECT SUM(penalty) FROM misses WHERE player_id = ?1), 0)),
+		        COUNT(*)
+		 FROM catches WHERE player_id = ?1`, playerID).
 		Scan(&ps.TotalScore, &ps.Catches); err != nil {
 		return PlayerSummary{}, fmt.Errorf("sum catches: %w", err)
 	}

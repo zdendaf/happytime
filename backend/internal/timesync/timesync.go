@@ -27,24 +27,27 @@ func Location(tzName string, tzOffsetMin int) *time.Location {
 	return time.FixedZone("", tzOffsetMin*60)
 }
 
-// CatchWindow ověří, že okamžik now (serverový čas) spadá do okna šťastné
-// minuty minute ("HH:MM") v lokálním čase hráče v zóně loc. Okno je
-// [začátek, začátek+60 s+Tolerance). Vrací lokální datum (YYYY-MM-DD), ke
-// kterému zachycení patří; po půlnoci v toleranci tedy předchozí den.
-func CatchWindow(now time.Time, loc *time.Location, minute string) (localDate string, ok bool) {
-	t, err := time.Parse("15:04", minute)
-	if err != nil {
-		return "", false
+// Candidate je lokální minuta hráče ("HH:MM") a lokální datum (YYYY-MM-DD), ke kterým
+// může patřit zachycení přijaté v daném okamžiku.
+type Candidate struct {
+	Minute string
+	Date   string
+}
+
+// Candidates vrací minuty, do jejichž okna okamžik now (serverový čas) spadá, v lokálním
+// čase hráče v zóně loc. Okno minuty je [začátek, začátek+60 s+Tolerance), takže kandidáti
+// jsou minuta okamžiku now a – během tolerance po skončení minuty – i minuta předchozí
+// (po půlnoci tedy i s datem předchozího dne). Pořadí: nejnovější první.
+func Candidates(now time.Time, loc *time.Location) []Candidate {
+	cur := candidate(now, loc)
+	prev := candidate(now.Add(-Tolerance), loc)
+	if prev == cur {
+		return []Candidate{cur}
 	}
-	local := now.In(loc)
-	for _, dayShift := range []int{0, -1} {
-		d := local.AddDate(0, 0, dayShift)
-		// time.Date normalizuje neexistující lokální čas (přeskočená hodina při změně času).
-		start := time.Date(d.Year(), d.Month(), d.Day(), t.Hour(), t.Minute(), 0, 0, loc)
-		end := start.Add(time.Minute + Tolerance)
-		if !now.Before(start) && now.Before(end) {
-			return start.Format("2006-01-02"), true
-		}
-	}
-	return "", false
+	return []Candidate{cur, prev}
+}
+
+func candidate(t time.Time, loc *time.Location) Candidate {
+	l := t.In(loc)
+	return Candidate{Minute: l.Format("15:04"), Date: l.Format("2006-01-02")}
 }

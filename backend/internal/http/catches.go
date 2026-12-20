@@ -18,14 +18,6 @@ const (
 	catchRateWindow = time.Minute
 )
 
-func (s *Server) ListLuckyMinutes(context.Context, api.ListLuckyMinutesRequestObject) (api.ListLuckyMinutesResponseObject, error) {
-	items := []api.LuckyMinute{}
-	for _, m := range game.LuckyMinutes() {
-		items = append(items, api.LuckyMinute{Minute: m.Minute, Pattern: api.LuckyMinutePattern(m.Pattern)})
-	}
-	return api.ListLuckyMinutes200JSONResponse{Items: items}, nil
-}
-
 func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObject) (api.CreateCatchResponseObject, error) {
 	player, ok := playerFrom(ctx)
 	if !ok {
@@ -34,40 +26,64 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 	now := s.clock.Now() // rozhoduje pouze serverový čas (B-7)
 
 	if !s.catchLimiter.allow(player.ID, now) {
-		return api.CreateCatch429JSONResponse{Code: api.RateLimited, Message: "too many requests"}, nil
+		return api.CreateCatch429JSONResponse{
+			Code: string(api.RateLimited), Message: "too many requests", RetryAfterSec: int(catchRateWindow.Seconds()),
+		}, nil
 	}
-	if req.Body == nil {
-		return badCatch("missing body"), nil
-	}
-	lucky, ok := game.Lookup(req.Body.LuckyMinute)
-	if !ok {
-		return badCatch("unknown luckyMinute"), nil
-	}
-	var usage *int
-	if u := req.Body.UsageMinutes; u != nil {
-		if *u < 0 {
-			return badCatch("usageMinutes must not be negative"), nil
-		}
-		c := game.ClampUsage(*u)
-		usage = &c
-	}
+	loc := timesync.Location(player.TzName, player.TzOffset)
+	candidates := timesync.Candidates(now, loc)
+	today := candidates[0].Date // aktuální lokální den hráče; pro něj platí počítadlo chyb i cooldown
 
-	localDate, inWindow := timesync.CatchWindow(now, timesync.Location(player.TzName, player.TzOffset), lucky.Minute)
-	if !inWindow {
-		return api.CreateCatch422JSONResponse{Code: api.OutsideWindow, Message: "outside of the lucky minute window"}, nil
-	}
-
-	score, err := game.Score(lucky.Pattern, usage)
+	until, err := s.store.CooldownUntil(ctx, player.ID, today)
 	if err != nil {
 		return nil, err
 	}
+	if until > now.UnixMilli() {
+		return api.CreateCatch429JSONResponse{
+			Code: string(api.Cooldown), Message: "cooldown after missed taps", RetryAfterSec: secondsUntil(until, now),
+		}, nil
+	}
+
+	// Server sám určí, jaká je u hráče minuta; do tolerance po skončení minuty
+	// přichází v úvahu i předchozí. Z kandidátů vyhrává ten s nejvyšším skóre.
+	var (
+		best      timesync.Candidate
+		bestScore = -1
+		bestPat   game.Pattern
+	)
+	for _, c := range candidates {
+		p, ok := game.Classify(c.Minute)
+		if !ok {
+			continue
+		}
+		sc, err := game.Score(p)
+		if err != nil {
+			return nil, err
+		}
+		if sc > bestScore {
+			best, bestScore, bestPat = c, sc, p
+		}
+	}
+	if bestScore < 0 {
+		miss, err := s.store.RecordMiss(ctx, player.ID, today, now.UnixMilli(), game.MissCost)
+		if err != nil {
+			return nil, err
+		}
+		return api.CreateCatch422JSONResponse{
+			Code:           string(api.NotLuckyMinute),
+			Message:        "not a lucky minute",
+			Penalty:        miss.Penalty,
+			RetryAfterSec:  max(secondsUntil(miss.LockedUntil, now), 0),
+			FreeMissesLeft: game.FreeMissesLeft(miss.Count),
+		}, nil
+	}
+
 	err = s.store.CreateCatch(ctx, store.NewCatch{
 		PlayerID:     player.ID,
-		LuckyMinute:  lucky.Minute,
-		LocalDate:    localDate,
+		LuckyMinute:  best.Minute,
+		LocalDate:    best.Date,
 		ReceivedAtMs: now.UnixMilli(),
-		UsageMinutes: usage,
-		Score:        score,
+		Score:        bestScore,
 	})
 	if errors.Is(err, store.ErrAlreadyCaught) {
 		return api.CreateCatch409JSONResponse{Code: api.AlreadyCaught, Message: "already caught today"}, nil
@@ -76,15 +92,21 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		return nil, err
 	}
 
-	d, _ := time.Parse("2006-01-02", localDate)
+	d, _ := time.Parse("2006-01-02", best.Date)
 	return api.CreateCatch201JSONResponse{
-		Score:        score,
-		LuckyMinute:  lucky.Minute,
+		Score:        bestScore,
+		LuckyMinute:  best.Minute,
+		Pattern:      api.CatchResultPattern(bestPat),
 		LocalDate:    openapi_types.Date{Time: d},
 		ReceivedAtMs: now.UnixMilli(),
 	}, nil
 }
 
-func badCatch(msg string) api.CreateCatchResponseObject {
-	return api.CreateCatch400JSONResponse{ErrorJSONResponse: api.ErrorJSONResponse{Code: api.InvalidRequest, Message: msg}}
+// secondsUntil vrací počet celých sekund (zaokrouhleno nahoru) od now do okamžiku untilMs.
+func secondsUntil(untilMs int64, now time.Time) int {
+	d := untilMs - now.UnixMilli()
+	if d <= 0 {
+		return 0
+	}
+	return int((d + 999) / 1000)
 }

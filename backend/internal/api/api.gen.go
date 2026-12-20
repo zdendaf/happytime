@@ -16,12 +16,46 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for CatchResultPattern.
+const (
+	Pairs      CatchResultPattern = "pairs"
+	Palindrome CatchResultPattern = "palindrome"
+	Repeating  CatchResultPattern = "repeating"
+	Round      CatchResultPattern = "round"
+	Sequence   CatchResultPattern = "sequence"
+	Triple     CatchResultPattern = "triple"
+	Twin       CatchResultPattern = "twin"
+)
+
+// Valid indicates whether the value is a known member of the CatchResultPattern enum.
+func (e CatchResultPattern) Valid() bool {
+	switch e {
+	case Pairs:
+		return true
+	case Palindrome:
+		return true
+	case Repeating:
+		return true
+	case Round:
+		return true
+	case Sequence:
+		return true
+	case Triple:
+		return true
+	case Twin:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	AlreadyCaught    ErrorCode = "already_caught"
+	Cooldown         ErrorCode = "cooldown"
 	DeviceRegistered ErrorCode = "device_registered"
 	InvalidRequest   ErrorCode = "invalid_request"
-	OutsideWindow    ErrorCode = "outside_window"
+	NotLuckyMinute   ErrorCode = "not_lucky_minute"
 	RateLimited      ErrorCode = "rate_limited"
 	Unauthorized     ErrorCode = "unauthorized"
 	Unavailable      ErrorCode = "unavailable"
@@ -32,11 +66,13 @@ func (e ErrorCode) Valid() bool {
 	switch e {
 	case AlreadyCaught:
 		return true
+	case Cooldown:
+		return true
 	case DeviceRegistered:
 		return true
 	case InvalidRequest:
 		return true
-	case OutsideWindow:
+	case NotLuckyMinute:
 		return true
 	case RateLimited:
 		return true
@@ -85,27 +121,6 @@ func (e LeaderboardPeriod) Valid() bool {
 	}
 }
 
-// Defines values for LuckyMinutePattern.
-const (
-	Other     LuckyMinutePattern = "other"
-	Repeating LuckyMinutePattern = "repeating"
-	Sequence  LuckyMinutePattern = "sequence"
-)
-
-// Valid indicates whether the value is a known member of the LuckyMinutePattern enum.
-func (e LuckyMinutePattern) Valid() bool {
-	switch e {
-	case Other:
-		return true
-	case Repeating:
-		return true
-	case Sequence:
-		return true
-	default:
-		return false
-	}
-}
-
 // CatchResult defines model for CatchResult.
 type CatchResult struct {
 	// LocalDate Datum v časové zóně hráče.
@@ -114,19 +129,29 @@ type CatchResult struct {
 	// LuckyMinute Example: 11:11
 	LuckyMinute string `json:"luckyMinute"`
 
+	// Pattern Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
+	// repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
+	// pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20).
+	Pattern CatchResultPattern `json:"pattern"`
+
 	// ReceivedAtMs Serverový UTC čas přijetí (ms).
 	ReceivedAtMs int64 `json:"receivedAtMs"`
 	Score        int   `json:"score"`
 }
 
-// CreateCatchRequest defines model for CreateCatchRequest.
-type CreateCatchRequest struct {
-	// LuckyMinute Example: 11:11
-	LuckyMinute string `json:"luckyMinute"`
+// CatchResultPattern Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
+// repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
+// pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20).
+type CatchResultPattern string
 
-	// UsageMinutes Agregovaná doba používání telefonu v minutách (ne seznam aplikací).
-	// Vynechat nebo null, pokud hráč nepovolil PACKAGE_USAGE_STATS.
-	UsageMinutes *int `json:"usageMinutes"`
+// CooldownError defines model for CooldownError.
+type CooldownError struct {
+	// Code `cooldown` (trest po chybách) nebo `rate_limited`.
+	Code    string `json:"code"`
+	Message string `json:"message"`
+
+	// RetryAfterSec Za kolik sekund lze požadavek zopakovat.
+	RetryAfterSec int `json:"retryAfterSec"`
 }
 
 // Error defines model for Error.
@@ -169,23 +194,20 @@ type LeaderboardEntry struct {
 // LeaderboardPeriod defines model for LeaderboardPeriod.
 type LeaderboardPeriod string
 
-// LuckyMinute defines model for LuckyMinute.
-type LuckyMinute struct {
-	// Minute Minuta v lokálním čase hráče, HH:MM.
-	//
-	// Example: 11:11
-	Minute string `json:"minute"`
+// MissError defines model for MissError.
+type MissError struct {
+	// Code Vždy `not_lucky_minute`.
+	Code string `json:"code"`
 
-	// Pattern Typ vzoru číslic, ze kterého se odvozuje základ skóre.
-	Pattern LuckyMinutePattern `json:"pattern"`
-}
+	// FreeMissesLeft Kolik chyb zdarma hráči dnes zbývá.
+	FreeMissesLeft int    `json:"freeMissesLeft"`
+	Message        string `json:"message"`
 
-// LuckyMinutePattern Typ vzoru číslic, ze kterého se odvozuje základ skóre.
-type LuckyMinutePattern string
+	// Penalty Body odečtené za tuto chybu (0, dokud nejsou vyčerpány chyby zdarma).
+	Penalty int `json:"penalty"`
 
-// LuckyMinutes defines model for LuckyMinutes.
-type LuckyMinutes struct {
-	Items []LuckyMinute `json:"items"`
+	// RetryAfterSec Za kolik sekund lze znovu klepnout (0 = hned).
+	RetryAfterSec int `json:"retryAfterSec"`
 }
 
 // RegisterPlayerRequest defines model for RegisterPlayerRequest.
@@ -241,9 +263,6 @@ type GetLeaderboardParams struct {
 	Offset *int               `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
-// CreateCatchJSONRequestBody defines body for CreateCatch for application/json ContentType.
-type CreateCatchJSONRequestBody = CreateCatchRequest
-
 // RegisterPlayerJSONRequestBody defines body for RegisterPlayer for application/json ContentType.
 type RegisterPlayerJSONRequestBody = RegisterPlayerRequest
 
@@ -270,9 +289,6 @@ type ServerInterface interface {
 	// GetLeaderboard JSON žebříček
 	// (GET /v1/leaderboard)
 	GetLeaderboard(w http.ResponseWriter, r *http.Request, params GetLeaderboardParams)
-	// ListLuckyMinutes Šťastné minuty
-	// (GET /v1/lucky-minutes)
-	ListLuckyMinutes(w http.ResponseWriter, r *http.Request)
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(w http.ResponseWriter, r *http.Request)
@@ -320,12 +336,6 @@ func (_ Unimplemented) CreateCatch(w http.ResponseWriter, r *http.Request) {
 // GetLeaderboard JSON žebříček
 // (GET /v1/leaderboard)
 func (_ Unimplemented) GetLeaderboard(w http.ResponseWriter, r *http.Request, params GetLeaderboardParams) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// ListLuckyMinutes Šťastné minuty
-// (GET /v1/lucky-minutes)
-func (_ Unimplemented) ListLuckyMinutes(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -488,20 +498,6 @@ func (siw *ServerInterfaceWrapper) GetLeaderboard(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLeaderboard(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListLuckyMinutes operation middleware
-func (siw *ServerInterfaceWrapper) ListLuckyMinutes(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListLuckyMinutes(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -680,9 +676,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/v1/time", wrapper.GetTime)
 	})
 	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/v1/lucky-minutes", wrapper.ListLuckyMinutes)
-	})
-	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/catches", wrapper.CreateCatch)
 	})
 	r.Group(func(r chi.Router) {
@@ -841,7 +834,6 @@ func (response GetPlayerPage404TexthtmlResponse) VisitGetPlayerPageResponse(w ht
 }
 
 type CreateCatchRequestObject struct {
-	Body *CreateCatchJSONRequestBody
 }
 
 type CreateCatchResponseObject interface {
@@ -904,7 +896,7 @@ func (response CreateCatch409JSONResponse) VisitCreateCatchResponse(w http.Respo
 	return err
 }
 
-type CreateCatch422JSONResponse Error
+type CreateCatch422JSONResponse MissError
 
 func (response CreateCatch422JSONResponse) VisitCreateCatchResponse(w http.ResponseWriter) error {
 
@@ -918,7 +910,7 @@ func (response CreateCatch422JSONResponse) VisitCreateCatchResponse(w http.Respo
 	return err
 }
 
-type CreateCatch429JSONResponse Error
+type CreateCatch429JSONResponse CooldownError
 
 func (response CreateCatch429JSONResponse) VisitCreateCatchResponse(w http.ResponseWriter) error {
 
@@ -974,41 +966,6 @@ func (response GetLeaderboard401JSONResponse) VisitGetLeaderboardResponse(w http
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListLuckyMinutesRequestObject struct {
-}
-
-type ListLuckyMinutesResponseObject interface {
-	VisitListLuckyMinutesResponse(w http.ResponseWriter) error
-}
-
-type ListLuckyMinutes200JSONResponse LuckyMinutes
-
-func (response ListLuckyMinutes200JSONResponse) VisitListLuckyMinutesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListLuckyMinutes401JSONResponse struct{ ErrorJSONResponse }
-
-func (response ListLuckyMinutes401JSONResponse) VisitListLuckyMinutesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -1166,9 +1123,6 @@ type StrictServerInterface interface {
 	// GetLeaderboard JSON žebříček
 	// (GET /v1/leaderboard)
 	GetLeaderboard(ctx context.Context, request GetLeaderboardRequestObject) (GetLeaderboardResponseObject, error)
-	// ListLuckyMinutes Šťastné minuty
-	// (GET /v1/lucky-minutes)
-	ListLuckyMinutes(ctx context.Context, request ListLuckyMinutesRequestObject) (ListLuckyMinutesResponseObject, error)
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(ctx context.Context, request RegisterPlayerRequestObject) (RegisterPlayerResponseObject, error)
@@ -1324,13 +1278,6 @@ func (sh *strictHandler) GetPlayerPage(w http.ResponseWriter, r *http.Request, s
 func (sh *strictHandler) CreateCatch(w http.ResponseWriter, r *http.Request) {
 	var request CreateCatchRequestObject
 
-	var body CreateCatchJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.CreateCatch(ctx, request.(CreateCatchRequestObject))
 	}
@@ -1370,30 +1317,6 @@ func (sh *strictHandler) GetLeaderboard(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLeaderboardResponseObject); ok {
 		if err := validResponse.VisitGetLeaderboardResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListLuckyMinutes operation middleware
-func (sh *strictHandler) ListLuckyMinutes(w http.ResponseWriter, r *http.Request) {
-	var request ListLuckyMinutesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListLuckyMinutes(ctx, request.(ListLuckyMinutesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListLuckyMinutes")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListLuckyMinutesResponseObject); ok {
-		if err := validResponse.VisitListLuckyMinutesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

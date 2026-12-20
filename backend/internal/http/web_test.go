@@ -35,7 +35,7 @@ func registerFull(t *testing.T, base, id, nick string) (token, shareID string) {
 func TestPlayerPageOGTags(t *testing.T) {
 	ts := newTestServerWithClock(t, &testClock{t: t1111})
 	tok, share := registerFull(t, ts.URL, "aa", "Alice")
-	catch(t, ts.URL, tok, "11:11", 0) // 200 b.
+	catch(t, ts.URL, tok) // 11:11 = 100 b.
 
 	resp, body := get(t, ts.URL+"/p/"+share)
 	if resp.StatusCode != 200 {
@@ -45,7 +45,7 @@ func TestPlayerPageOGTags(t *testing.T) {
 		`<meta property="og:title" content="Alice – Happytime">`,
 		`<meta property="og:url" content="https://example.test/p/` + share + `">`,
 		`<meta property="og:image" content="https://example.test/og.png">`,
-		`<meta property="og:description" content="Alice má 200 b. za 1 zachycených`,
+		`<meta property="og:description" content="Alice má 100 b. za 1 zachycených`,
 		`og:type`,
 		`11:11`,
 	} {
@@ -121,8 +121,8 @@ func TestLeaderboardPage(t *testing.T) {
 	}
 	tok1, s1 := registerFull(t, ts.URL, "aa", "Alice")
 	tok2, _ := registerFull(t, ts.URL, "bb", "Bob")
-	catch(t, ts.URL, tok1, "11:11", 0)
-	catch(t, ts.URL, tok2, "11:11", 40)
+	catch(t, ts.URL, tok1)
+	catch(t, ts.URL, tok2) // shodné skóre, rozhoduje dřívější registrace
 
 	resp, body := get(t, ts.URL+"/")
 	if resp.StatusCode != 200 {

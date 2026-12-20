@@ -13,8 +13,10 @@ type LeaderboardRow struct {
 	Catches  int
 }
 
-// Leaderboard vrací hráče seřazené podle součtu skóre sestupně.
-// sinceMs == nil znamená celé období; jinak se berou zachycení s
+// Leaderboard vrací hráče seřazené podle součtu skóre sestupně. Od součtu bodů za zachycení
+// se odečítají penalizace za chybná klepnutí ze stejného období (výsledek nejméně 0).
+// Do žebříčku se dostane hráč s alespoň jedním zachycením v období.
+// sinceMs == nil znamená celé období; jinak se berou záznamy s
 // received_at >= *sinceMs. Při shodě rozhoduje více zachycení, pak dřívější
 // registrace (id), takže pořadí je deterministické.
 func (s *Store) Leaderboard(ctx context.Context, sinceMs *int64, limit, offset int) ([]LeaderboardRow, error) {
@@ -23,13 +25,17 @@ func (s *Store) Leaderboard(ctx context.Context, sinceMs *int64, limit, offset i
 		since = *sinceMs
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT p.nickname, p.share_id, SUM(c.score) AS total, COUNT(*) AS n
+		SELECT p.nickname, p.share_id,
+		       MAX(0, SUM(c.score) - COALESCE((
+		           SELECT SUM(m.penalty) FROM misses m
+		           WHERE m.player_id = p.id AND m.received_at >= ?1), 0)) AS total,
+		       COUNT(*) AS n
 		FROM catches c
 		JOIN players p ON p.id = c.player_id
-		WHERE c.received_at >= ?
+		WHERE c.received_at >= ?1
 		GROUP BY p.id
 		ORDER BY total DESC, n DESC, p.id ASC
-		LIMIT ? OFFSET ?`, since, limit, offset)
+		LIMIT ?2 OFFSET ?3`, since, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("select leaderboard: %w", err)
 	}

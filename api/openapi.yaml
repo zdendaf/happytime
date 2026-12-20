@@ -108,41 +108,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/ServerTime"
 
-  /v1/lucky-minutes:
-    get:
-      tags: [game]
-      operationId: listLuckyMinutes
-      summary: Šťastné minuty
-      description: Seznam definuje server, ne klient. Minuty jsou v lokálním čase hráče.
-      security:
-        - bearerAuth: []
-      responses:
-        "200":
-          description: Seznam šťastných minut
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LuckyMinutes"
-        "401":
-          $ref: "#/components/responses/Error"
-
   /v1/catches:
     post:
       tags: [game]
       operationId: createCatch
       summary: Zachycení šťastné minuty
       description: |
-        Platné jen pokud serverový čas přijetí spadá do okna dané minuty
-        v časové zóně hráče (+ tolerance na latenci). Jedno zachycení na
-        hráče, den a minutu. Rate limit per token.
+        Hráč klepne v aplikaci a server sám z vlastních hodin určí, jaká je právě
+        minuta v časové zóně hráče (+ tolerance na latenci po skončení minuty).
+        Pokud je minuta šťastná, zachycení se uloží a skóre odpovídá jejímu vzoru.
+        Seznam šťastných minut klient nezná a neposílá; tělo požadavku se neočekává.
+        Jedno zachycení na hráče, den a minutu. Rate limit per token.
+
+        Klepnutí mimo šťastnou minutu je chyba (422). Tři chyby denně jsou zdarma,
+        každá další stojí 5 bodů a spustí cooldown (1, 2, 4 … nejvýše 60 minut);
+        během cooldownu server odmítne každé klepnutí s 429 `cooldown`.
+        Počítadlo i cooldown se nulují o půlnoci v zóně hráče.
       security:
         - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateCatchRequest"
       responses:
         "201":
           description: Zachycení uloženo
@@ -157,9 +140,17 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
         "422":
-          $ref: "#/components/responses/Error"
+          description: Aktuální minuta hráče není šťastná (započítá se jako chyba)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MissError"
         "429":
-          $ref: "#/components/responses/Error"
+          description: Cooldown po chybných klepnutích nebo rate limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CooldownError"
 
   /v1/leaderboard:
     get:
@@ -293,7 +284,8 @@ components:
             - unauthorized
             - device_registered
             - already_caught
-            - outside_window
+            - cooldown
+            - not_lucky_minute
             - rate_limited
             - unavailable
         message:
@@ -360,48 +352,9 @@ components:
           format: int64
           description: Unix čas serveru v UTC v milisekundách.
 
-    LuckyMinute:
-      type: object
-      required: [minute, pattern]
-      properties:
-        minute:
-          type: string
-          description: Minuta v lokálním čase hráče, HH:MM.
-          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
-          example: "11:11"
-        pattern:
-          type: string
-          description: Typ vzoru číslic, ze kterého se odvozuje základ skóre.
-          enum: [repeating, sequence, other]
-
-    LuckyMinutes:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/LuckyMinute"
-
-    CreateCatchRequest:
-      type: object
-      required: [luckyMinute]
-      properties:
-        luckyMinute:
-          type: string
-          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
-          example: "11:11"
-        usageMinutes:
-          type: integer
-          minimum: 0
-          nullable: true
-          description: |
-            Agregovaná doba používání telefonu v minutách (ne seznam aplikací).
-            Vynechat nebo null, pokud hráč nepovolil PACKAGE_USAGE_STATS.
-
     CatchResult:
       type: object
-      required: [score, luckyMinute, localDate, receivedAtMs]
+      required: [score, luckyMinute, pattern, localDate, receivedAtMs]
       properties:
         score:
           type: integer
@@ -409,6 +362,13 @@ components:
         luckyMinute:
           type: string
           example: "11:11"
+        pattern:
+          type: string
+          description: |
+            Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
+            repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
+            pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20).
+          enum: [repeating, sequence, palindrome, pairs, twin, triple, round]
         localDate:
           type: string
           format: date
@@ -417,6 +377,42 @@ components:
           type: integer
           format: int64
           description: Serverový UTC čas přijetí (ms).
+
+    MissError:
+      type: object
+      required: [code, message, penalty, retryAfterSec, freeMissesLeft]
+      properties:
+        code:
+          type: string
+          description: Vždy `not_lucky_minute`.
+        message:
+          type: string
+        penalty:
+          type: integer
+          minimum: 0
+          description: Body odečtené za tuto chybu (0, dokud nejsou vyčerpány chyby zdarma).
+        retryAfterSec:
+          type: integer
+          minimum: 0
+          description: Za kolik sekund lze znovu klepnout (0 = hned).
+        freeMissesLeft:
+          type: integer
+          minimum: 0
+          description: Kolik chyb zdarma hráči dnes zbývá.
+
+    CooldownError:
+      type: object
+      required: [code, message, retryAfterSec]
+      properties:
+        code:
+          type: string
+          description: "`cooldown` (trest po chybách) nebo `rate_limited`."
+        message:
+          type: string
+        retryAfterSec:
+          type: integer
+          minimum: 1
+          description: Za kolik sekund lze požadavek zopakovat.
 
     LeaderboardPeriod:
       type: string

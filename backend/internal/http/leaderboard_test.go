@@ -40,11 +40,12 @@ func registerNamed(t *testing.T, base, id, nick string) string {
 	return r.Token
 }
 
-func catch(t *testing.T, base, tok, minute string, usage int) {
+// catch zachytí aktuální minutu podle hodin testovacího serveru.
+func catch(t *testing.T, base, tok string) {
 	t.Helper()
-	resp, out := call(t, "POST", base+"/v1/catches", tok, map[string]any{"luckyMinute": minute, "usageMinutes": usage})
+	resp, out := call(t, "POST", base+"/v1/catches", tok, nil)
 	if resp.StatusCode != 201 {
-		t.Fatalf("catch %s: %d %s", minute, resp.StatusCode, out)
+		t.Fatalf("catch: %d %s", resp.StatusCode, out)
 	}
 }
 
@@ -55,25 +56,25 @@ func TestLeaderboardRankingAndPeriods(t *testing.T) {
 	bob := registerNamed(t, ts.URL, "bb", "bob")
 	registerNamed(t, ts.URL, "cc", "carol") // bez zachycení, v žebříčku není
 
-	// den 1: alice 11:11 → 200 (usage 0), bob 11:11 → 50 (usage 40)
-	catch(t, ts.URL, alice, "11:11", 0)
-	catch(t, ts.URL, bob, "11:11", 40)
+	// den 1 (11:11 = 100 b.): alice i bob
+	catch(t, ts.URL, alice)
+	catch(t, ts.URL, bob)
 
-	// o 5 dní později: bob 11:11 → 200
-	clock.t = clock.t.AddDate(0, 0, 5)
-	catch(t, ts.URL, bob, "11:11", 0)
+	// o 5 dní později 12:34 (postupka = 80 b.): bob
+	clock.t = time.Date(2026, 12, 6, 12, 34, 0, 0, time.UTC)
+	catch(t, ts.URL, bob)
 
-	// o dalších 10 dní později: alice 22:22 → 100 (usage 20) ; čas 22:22
+	// o dalších 10 dní později 22:22 (100 b.): alice
 	clock.t = time.Date(2026, 12, 16, 22, 22, 0, 0, time.UTC)
-	catch(t, ts.URL, alice, "22:22", 20)
+	catch(t, ts.URL, alice)
 
-	// all: alice 300 (2), bob 250 (2)
+	// all: alice 200 (2), bob 180 (2)
 	code, items, out := getLB(t, ts.URL, alice, "")
 	if code != 200 || len(items) != 2 {
 		t.Fatalf("all: %d %s", code, out)
 	}
-	if items[0].Nickname != "alice" || items[0].Score != 300 || items[0].Catches != 2 || items[0].Rank != 1 ||
-		items[1].Nickname != "bob" || items[1].Score != 250 || items[1].Rank != 2 {
+	if items[0].Nickname != "alice" || items[0].Score != 200 || items[0].Catches != 2 || items[0].Rank != 1 ||
+		items[1].Nickname != "bob" || items[1].Score != 180 || items[1].Rank != 2 {
 		t.Fatalf("all: %s", out)
 	}
 	if items[0].ShareID == "" || strings.Contains(string(out), "token") {
@@ -108,7 +109,7 @@ func TestLeaderboardTieBreakAndPaging(t *testing.T) {
 		toks = append(toks, registerNamed(t, ts.URL, id, fmt.Sprintf("p%d", i)))
 	}
 	for _, tok := range toks {
-		catch(t, ts.URL, tok, "11:11", 20) // všichni 100
+		catch(t, ts.URL, tok) // všichni 100
 	}
 	_, items, out := getLB(t, ts.URL, toks[0], "")
 	if len(items) != 3 || items[0].Nickname != "p0" || items[1].Nickname != "p1" || items[2].Nickname != "p2" {
