@@ -72,10 +72,6 @@ func (s *Server) GetTime(_ context.Context, _ api.GetTimeRequestObject) (api.Get
 
 // Zatím neimplementováno (kroky 3 a 5) – vrací 501.
 
-func (s *Server) RegisterPlayer(context.Context, api.RegisterPlayerRequestObject) (api.RegisterPlayerResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (s *Server) CreateCatch(context.Context, api.CreateCatchRequestObject) (api.CreateCatchResponseObject, error) {
 	return nil, errNotImplemented
 }
