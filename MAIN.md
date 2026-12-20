@@ -119,6 +119,7 @@ Zdroj pravdy: `api/openapi.yaml`. Přehled:
 |---|---|---|---|
 | GET | `/healthz` | ne | Liveness. |
 | POST | `/v1/players` | ne | Registrace. |
+| PUT | `/v1/players/me/timezone` | ano | Oznámení IANA zóny (1 změna / 24 h). |
 | GET | `/v1/time` | ne | Serverový čas (UTC ms). |
 | GET | `/v1/lucky-minutes` | ano | Šťastné minuty. |
 | POST | `/v1/catches` | ano | Zachycení → skóre. |
@@ -147,7 +148,7 @@ Odpověď 201:
 ```json
 { "score": 140, "luckyMinute": "11:11", "localDate": "2026-12-19", "receivedAt": 1766142660123 }
 ```
-`localDate` a okno minuty server odvozuje z `receivedAt` a `tz_offset` hráče.
+`localDate` a okno minuty server odvozuje z `receivedAt` a zóny hráče (`tz_name`, jinak `tz_offset`).
 
 ## 7. Datový model (SQLite)
 
@@ -158,7 +159,9 @@ CREATE TABLE players (
     token_hash  TEXT    NOT NULL,
     nickname    TEXT    NOT NULL,
     share_id    TEXT    NOT NULL UNIQUE,   -- náhodný, ne interní ID (anti-enumerace)
-    tz_offset   INTEGER NOT NULL,          -- minuty vůči UTC
+    tz_offset   INTEGER NOT NULL,          -- minuty vůči UTC (záloha, dokud není tz_name)
+    tz_name     TEXT,                      -- IANA zóna, např. Europe/Prague (migrace 00003)
+    tz_changed_at INTEGER,                 -- poslední změna zóny (ms), limit 1 za 24 h
     created_at  INTEGER NOT NULL
 );
 
@@ -179,7 +182,7 @@ CREATE INDEX catches_received_at ON catches (received_at);
 PRAGMA: `journal_mode=WAL`, `busy_timeout=5000`, `foreign_keys=ON`.
 
 Poznámky:
-- `tz_offset` je pevný offset z registrace; změna zóny/letní čas vyžaduje jeho aktualizaci klientem (zatím neřešeno, viz otevřené otázky 4 a 8 – dopad na všechny hráče při přechodu na letní čas).
+- `tz_name` je IANA zóna hráče (NULL = zóna ještě neoznámena); okno minuty se počítá v ní, takže letní čas řeší server. `tz_offset` je záloha pro hráče bez `tz_name`. `tz_changed_at` (unix ms) slouží k limitu jedné změny zóny za 24 h (viz otázka 8).
 - Migrace jsou součástí binárky a spouští se při startu.
 
 ## 8. Skóre (`game.Score`)
@@ -280,8 +283,8 @@ Android je až po funkčním backendu záměrně: aplikace se testuje proti reá
 | 1 | Pravidla bodování: vzory číslic a váha usage. | **Rozhodnuto**: návrh z 8, implementováno v `internal/game`. |
 | 2 | Cílový server: Oracle Always Free (ARM) nebo Debian VPS. | Multi-arch image, neblokuje. |
 | 3 | Doména pro API a web. | Nutná pro TLS a OG URL; blokuje krok 6. |
-| 4 | Šťastná minuta v lokálním čase hráče, nebo globálně v jedné zóně. | **Rozhodnuto**: lokální čas, pevný `tz_offset` z registrace. Změna zóny zatím není v API (known limitation), viz otázka 8. |
+| 4 | Šťastná minuta v lokálním čase hráče, nebo globálně v jedné zóně. | **Rozhodnuto**: lokální čas, pevný `tz_offset` z registrace. Změnu zóny řeší otázka 8. |
 | 5 | Okno měření usage: den, nebo posledních N hodin před minutou. | **Rozhodnuto**: posledních 60 min; server `usageMinutes` omezí na 60. |
 | 6 | Obnova účtu při přeinstalaci (device hash vs. nový hráč). | Návrh pro MVP: nový hráč, bez obnovy. |
 | 7 | Frekvence šťastných minut za den a jejich seznam. | **Rozhodnuto**: pevný seznam 7 minut (00:00, 11:11, 22:22, 12:34, 23:45, 13:31, 21:12) v `internal/game`; rate limit 10/min. Seznam lze upravit na jednom místě. |
-| 8 | Změna `tz_offset` po registraci (letní čas, cestování). | **Otevřeno, řešit před veřejným vydáním.** Server drží offset z registrace (např. +60 v zimě) a nikdy ho nemění; přechod na letní čas (v ČR 28. 3. 2027) a změna zóny se tedy projeví u všech hráčů. Android plánuje alarmy podle uloženého offsetu, takže notifikace chodí ve shodě se serverem, ale o hodinu jinak než lokální 11:11 na telefonu; `localDate` a okno minuty jsou vůči lokálnímu času posunuté. Přeinstalace to nevyřeší (409 `device_registered`, otázka 6). Návrh: klient posílá aktuální offset (nový endpoint, např. `PUT /v1/players/me`, nebo pole v `POST /v1/catches`), server ho validuje a aktualizuje `players.tz_offset`; klient při `TIMEZONE_CHANGED` a po přechodu DST alarmy přeplánuje. Dlouhodobě zvážit IANA zónu (např. `Europe/Prague`) místo pevného offsetu, aby server DST počítal sám. |
+| 8 | Změna `tz_offset` po registraci (letní čas, cestování). | **Rozhodnuto a implementováno**: server ukládá IANA zónu hráče (`players.tz_name`) a okno minuty počítá v ní, takže letní čas řeší sám. Klient zónu posílá při registraci (`timeZone`) a při změně přes `PUT /v1/players/me/timezone`; jiná zóna je povolena nejvýše jednou za 24 h (jinak 429 `rate_limited`), stejná zóna je no-op. Starší hráči bez zóny dál používají pevný `tz_offset`, dokud aplikace zónu neoznámí. Android plánuje alarmy v zóně, kterou zná server, takže sedí s jeho oknem. Binárka obsahuje `time/tzdata` (distroless image nemá data zón). |

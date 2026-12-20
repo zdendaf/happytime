@@ -103,6 +103,6 @@ Na reálném telefonu navíc zkontrolujte chování v Doze a optimalizaci bateri
 
 ## Známá omezení
 
-- Šťastné minuty se počítají v pevném `tzOffset` z registrace; změna zóny (nebo letní čas) zatím v API není.
+- Aplikace posílá IANA zónu zařízení (`Europe/Prague`); server ji mění nejvýše jednou za 24 hodin. Do té doby (nebo při chybě) se alarmy plánují podle zóny, kterou server zná. Zóny, které nejsou IANA názvem (např. vlastní `GMT+01:00`), se neposílají a platí offset z registrace.
 - Obnova účtu po přeinstalaci není (stejné zařízení → 409 `device_registered`).
 - Zpožděný alarm (po konci minuty) notifikaci nezobrazí.
