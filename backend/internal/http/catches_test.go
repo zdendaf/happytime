@@ -2,13 +2,19 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	nethttp "net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zdendaf/happytime/backend/internal/notify"
+	"github.com/zdendaf/happytime/backend/internal/store"
 )
 
 var t1111 = time.Date(2026, 12, 19, 11, 11, 0, 0, time.UTC)
@@ -547,5 +553,60 @@ func TestZoneAtRegistrationCountsTowardLimit(t *testing.T) {
 	}
 	if resp, out := tzPut(t, ts, r.Token, "Asia/Tokyo"); resp.StatusCode != 429 {
 		t.Fatalf("other zone right after registration: %d %s", resp.StatusCode, out)
+	}
+}
+
+type recordingNotifier struct{ got chan notify.Catch }
+
+func (r recordingNotifier) Notify(c notify.Catch) { r.got <- c }
+
+func TestSuccessfulCatchIsAnnounced(t *testing.T) {
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	rec := recordingNotifier{got: make(chan notify.Catch, 4)}
+	clock := &testClock{t: t1111}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ts := httptest.NewServer(NewServer(st, clock, log, "https://example.test").WithNotifier(rec).Handler())
+	t.Cleanup(ts.Close)
+
+	tok, share := registerFull(t, ts.URL, "aa", "Alice")
+
+	// chyba ani duplicita se neoznamují
+	clock.t = time.Date(2026, 12, 19, 10, 3, 30, 0, time.UTC)
+	postCatch(t, ts, tok)
+	if len(rec.got) != 0 {
+		t.Fatal("miss must not be announced")
+	}
+
+	clock.t = t1111
+	if resp, out := postCatch(t, ts, tok); resp.StatusCode != 201 {
+		t.Fatalf("%d %s", resp.StatusCode, out)
+	}
+	select {
+	case c := <-rec.got:
+		if c.Nickname != "Alice" || c.Minute != "11:11" || c.Score != 100 ||
+			c.PatternLabel != "Samé stejné číslice" || c.PageURL != "https://example.test/p/"+share {
+			t.Fatalf("event = %+v", c)
+		}
+	default:
+		t.Fatal("no announcement")
+	}
+	clock.t = t1111.Add(20 * time.Second)
+	if resp, _ := postCatch(t, ts, tok); resp.StatusCode != 409 {
+		t.Fatalf("duplicate status %d", resp.StatusCode)
+	}
+	if len(rec.got) != 0 {
+		t.Fatal("duplicate must not be announced")
+	}
+}
+
+func TestCatchWithoutNotifierStillWorks(t *testing.T) {
+	ts := newTestServer(t)
+	tok, _ := registerFull(t, ts.URL, "aa", "Alice")
+	if resp, out := postCatch(t, ts, tok); resp.StatusCode != 201 {
+		t.Fatalf("%d %s", resp.StatusCode, out)
 	}
 }

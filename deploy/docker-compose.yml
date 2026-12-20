@@ -9,6 +9,8 @@ services:
       DB_PATH: /data/happytime.db
       LISTEN_ADDR: ":8080"
       PUBLIC_URL: ${PUBLIC_URL:?nastavte PUBLIC_URL v .env, např. https://api.example.cz}
+      # Volitelné: oznámení o zachycení na Discord; prázdné = nic se neposílá.
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
     # Jediný publikovaný port => panel na něj napojí doménu.
     # Číslo na hostu přidělí panel sám a naváže ho jen na localhost.
     ports:

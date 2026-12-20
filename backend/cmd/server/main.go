@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // IANA zóny hráčů; distroless image nemá systémová data zón
 
 	"github.com/zdendaf/happytime/backend/internal/backdrop"
 	apphttp "github.com/zdendaf/happytime/backend/internal/http"
+	"github.com/zdendaf/happytime/backend/internal/notify"
 	"github.com/zdendaf/happytime/backend/internal/store"
 	"github.com/zdendaf/happytime/backend/internal/timesync"
 )
@@ -26,6 +28,9 @@ type config struct {
 	PublicURL  string
 
 	// Pozadí webu: BACKGROUND_URL=off ho vypne.
+	// Discord webhook pro oznámení o zachycení; prázdný = nic se neposílá.
+	DiscordWebhookURL string
+
 	BackgroundURL      string
 	BackgroundInterval time.Duration
 }
@@ -35,6 +40,8 @@ func loadConfig() config {
 		DBPath:     env("DB_PATH", "data/happytime.db"),
 		ListenAddr: env("LISTEN_ADDR", ":8080"),
 		PublicURL:  env("PUBLIC_URL", "http://localhost:8080"),
+
+		DiscordWebhookURL: strings.TrimSpace(os.Getenv("DISCORD_WEBHOOK_URL")),
 
 		BackgroundURL:      env("BACKGROUND_URL", backdrop.DefaultURL),
 		BackgroundInterval: envDuration("BACKGROUND_INTERVAL", time.Hour),
@@ -83,6 +90,17 @@ func run(log *slog.Logger) error {
 		bg := backdrop.New(filepath.Join(filepath.Dir(cfg.DBPath), "background.jpg"), cfg.BackgroundURL, cfg.BackgroundInterval, log)
 		go bg.Run(ctx)
 		api.WithBackdrop(bg)
+	}
+
+	if cfg.DiscordWebhookURL != "" {
+		if err := notify.ValidateWebhookURL(cfg.DiscordWebhookURL); err != nil {
+			log.Error("DISCORD_WEBHOOK_URL invalid, notifications disabled", "err", err)
+		} else {
+			dc := notify.NewDiscord(cfg.DiscordWebhookURL, log)
+			go dc.Run(ctx)
+			api.WithNotifier(dc)
+			log.Info("discord notifications enabled")
+		}
 	}
 
 	srv := &http.Server{

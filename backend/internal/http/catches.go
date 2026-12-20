@@ -3,12 +3,15 @@ package http
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strings"
 	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/zdendaf/happytime/backend/internal/api"
 	"github.com/zdendaf/happytime/backend/internal/game"
+	"github.com/zdendaf/happytime/backend/internal/notify"
 	"github.com/zdendaf/happytime/backend/internal/store"
 	"github.com/zdendaf/happytime/backend/internal/timesync"
 )
@@ -107,6 +110,16 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 	}
 	if err != nil {
 		return nil, err
+	}
+
+	if s.notifier != nil {
+		s.notifier.Notify(notify.Catch{
+			Nickname:     player.Nickname,
+			Minute:       best.Minute,
+			PatternLabel: patternLabels[bestPat],
+			Score:        score,
+			PageURL:      strings.TrimRight(s.publicURL, "/") + "/p/" + url.PathEscape(player.ShareID),
+		})
 	}
 
 	d, _ := time.Parse("2006-01-02", best.Date)

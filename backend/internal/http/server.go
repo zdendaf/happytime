@@ -8,6 +8,7 @@ import (
 	nethttp "net/http"
 
 	"github.com/zdendaf/happytime/backend/internal/api"
+	"github.com/zdendaf/happytime/backend/internal/notify"
 	"github.com/zdendaf/happytime/backend/internal/store"
 	"github.com/zdendaf/happytime/backend/internal/timesync"
 )
@@ -21,6 +22,18 @@ type Server struct {
 	publicURL    string
 	catchLimiter *rateLimiter
 	backdrop     nethttp.Handler // pozadí webu (/bg.jpg); nil = web bez fotky
+	notifier     CatchNotifier   // oznámení o zachycení (Discord); nil = nic se neposílá
+}
+
+// CatchNotifier přijímá oznámení o úspěšném zachycení; nesmí blokovat.
+type CatchNotifier interface {
+	Notify(notify.Catch)
+}
+
+// WithNotifier zapne oznamování úspěšných zachycení.
+func (s *Server) WithNotifier(n CatchNotifier) *Server {
+	s.notifier = n
+	return s
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)

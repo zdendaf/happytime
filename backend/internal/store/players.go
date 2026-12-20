@@ -55,6 +55,8 @@ var ErrNotFound = errors.New("not found")
 // Player je minimální pohled na hráče potřebný pro autentizaci a zachycení.
 type Player struct {
 	ID       int64
+	Nickname string
+	ShareID  string
 	TzOffset int
 	TzName   string // prázdné = zóna neoznámena, platí TzOffset
 }
@@ -63,8 +65,8 @@ type Player struct {
 func (s *Store) PlayerByTokenHash(ctx context.Context, tokenHash string) (Player, error) {
 	var p Player
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, tz_offset, COALESCE(tz_name, '') FROM players WHERE token_hash = ?`, tokenHash).
-		Scan(&p.ID, &p.TzOffset, &p.TzName)
+		`SELECT id, nickname, share_id, tz_offset, COALESCE(tz_name, '') FROM players WHERE token_hash = ?`, tokenHash).
+		Scan(&p.ID, &p.Nickname, &p.ShareID, &p.TzOffset, &p.TzName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Player{}, ErrNotFound
 	}

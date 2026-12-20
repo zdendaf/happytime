@@ -83,7 +83,7 @@ happytime/
 | B-8 | `POST /v1/catches` má in-memory rate limit per token (výchozí 10 požadavků/min), při překročení 429 `rate_limited`. Navíc trest za chybná klepnutí (B-13). |
 | B-9 | `GET /v1/leaderboard` vrací JSON žebříček (stránkování, období `all`/`week`/`day`). |
 | B-10 | `GET /healthz` vrací 200, pokud běží proces a odpovídá DB. |
-| B-11 | Konfigurace pouze z ENV: `DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL`; volitelně `BACKGROUND_URL` (zdroj fotky na pozadí webu, výchozí Picsum, `off` vypne) a `BACKGROUND_INTERVAL` (jak často měnit, výchozí `1h`). Server fotku stahuje sám, ukládá vedle databáze a servíruje na `/bg.jpg`; prohlížeč cizí server nekontaktuje. |
+| B-11 | Konfigurace pouze z ENV: `DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL`; volitelně `BACKGROUND_URL` (zdroj fotky na pozadí webu, výchozí Picsum, `off` vypne) a `BACKGROUND_INTERVAL` (jak často měnit, výchozí `1h`). Server fotku stahuje sám, ukládá vedle databáze a servíruje na `/bg.jpg`; prohlížeč cizí server nekontaktuje. Volitelně `DISCORD_WEBHOOK_URL`: každé úspěšné zachycení se (na pozadí, bez opakování při selhání) oznámí na Discord; prázdné = nic se neposílá. |
 | B-12 | Graceful shutdown na SIGTERM/SIGINT, strukturované logy (`log/slog`). |
 | B-13 | Klepnutí mimo šťastnou minutu je chyba (422 `not_lucky_minute`). Tři chyby za lokální den jsou zdarma, každá další stojí 5 bodů a spustí cooldown 1, 2, 4 … nejvýše 60 min; během cooldownu server odmítne každé klepnutí s 429 `cooldown` a `retryAfterSec`. Počítadlo i cooldown se nulují o půlnoci v zóně hráče; duplicita (409) chyba není. |
 
