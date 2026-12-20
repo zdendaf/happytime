@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cz.happytime.app.BuildConfig
@@ -40,8 +41,11 @@ import cz.happytime.app.data.CatchResult
 import cz.happytime.app.data.Outcome
 import cz.happytime.app.domain.CatchMessages
 import cz.happytime.app.domain.PatternLabel
+import cz.happytime.app.usage.UsageReader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     /** Zvýší se v onResume, aby se po návratu do aplikace znovu ověřila časová zóna. */
@@ -80,7 +84,8 @@ private fun RegisterScreen(app: HappyTimeApp, onDone: () -> Unit) {
         Text(
             "Některé minuty dne mají zajímavé číslice. Nikdo tě na ně neupozorní: všimni si sám, " +
                 "že nastal šťastný čas, a hned v tu chvíli klepni na tlačítko. " +
-                "Čím vzácnější číslice, tím víc bodů. Klepnutí mimo šťastný čas se trestá: " +
+                "Čím vzácnější číslice, tím víc bodů; kdo před tím nepoužíval telefon, dostane bonus. " +
+                "Klepnutí mimo šťastný čas se trestá: " +
                 "tři chyby denně jsou zdarma, každá další stojí body a na chvíli zamkne tlačítko.",
         )
         OutlinedTextField(
@@ -175,7 +180,9 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
             onClick = {
                 busy = true
                 scope.launch {
-                    last = when (val r = app.repository.catchNow()) {
+                    // Volitelný bonus: počet minut používání telefonu za poslední hodinu (bez oprávnění null).
+                    val usage = withContext(Dispatchers.Default) { UsageReader.minutesInLastHour(context) }
+                    last = when (val r = app.repository.catchNow(usage)) {
                         is Outcome.Ok -> TapResult.Caught(r.value)
                         is Outcome.Fail -> {
                             val wait = r.retryAfterSec ?: 0
@@ -199,11 +206,33 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int) {
             is TapResult.Caught -> Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Chyceno! ${l.result.luckyMinute}", style = MaterialTheme.typography.titleLarge)
-                    Text("${PatternLabel.of(l.result.pattern)}: +${l.result.score} bodů")
+                    Text("${PatternLabel.of(l.result.pattern)}: ${CatchMessages.points(l.result.baseScore, l.result.usageMultiplier, l.result.score)}")
                 }
             }
             is TapResult.Missed -> Text(l.message, color = MaterialTheme.colorScheme.error)
             null -> {}
+        }
+
+        // Dobrovolný bonus za nepoužívání telefonu; stav oprávnění se čte znovu po návratu z nastavení.
+        val usageGranted = remember(resumeTick) { UsageReader.hasAccess(context) }
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Bonus za klid (volitelné)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Čím méně jsi za poslední hodinu telefon používal, tím víc bodů (až ×2). " +
+                            "Posílá se jen počet minut, nikdy seznam aplikací.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (usageGranted) {
+                    Text("✓")
+                } else {
+                    Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) {
+                        Text("Povolit")
+                    }
+                }
+            }
         }
 
         val shareUrl = BuildConfig.API_BASE_URL + "p/" + app.prefs.shareId

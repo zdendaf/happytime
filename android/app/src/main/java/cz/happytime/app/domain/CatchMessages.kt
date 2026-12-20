@@ -8,6 +8,13 @@ object CatchMessages {
         return "%d:%02d".format(s / 60, s % 60)
     }
 
+    /** Násobitel s desetinnou čárkou, např. 1,5. */
+    fun multiplier(m: Double): String = "%.1f".format(java.util.Locale("cs"), m)
+
+    /** Řádek s body: bez bonusu „+80 b.“, jinak rozpis „80 b. × 1,5 = 120 b.“. */
+    fun points(baseScore: Int, usageMultiplier: Double, score: Int): String =
+        if (usageMultiplier == 1.0) "+$score b." else "$baseScore b. × ${multiplier(usageMultiplier)} = $score b."
+
     /** Klepnutí mimo šťastnou minutu: podle trestu buď varování, nebo penalizace s cooldownem. */
     fun missed(penalty: Int, freeMissesLeft: Int, retryAfterSec: Int): String {
         val head = "Teď není šťastná minuta."

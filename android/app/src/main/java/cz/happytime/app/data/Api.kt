@@ -30,9 +30,15 @@ data class SetTimeZoneRequest(val timeZone: String)
 @Serializable
 data class RegisterPlayerResponse(val playerId: Long, val token: String, val shareId: String)
 
+/** Tělo `POST /v1/catches`; `usageMinutes` je null, pokud hráč nepovolil přístup k využití telefonu. */
+@Serializable
+data class CreateCatchRequest(val usageMinutes: Int? = null)
+
 @Serializable
 data class CatchResult(
     val score: Int,
+    val baseScore: Int,
+    val usageMultiplier: Double,
     val luckyMinute: String,
     val pattern: String,
     val localDate: String,
@@ -56,9 +62,9 @@ interface HappyTimeApi {
     @PUT("v1/players/me/timezone")
     suspend fun setTimeZone(@Body body: SetTimeZoneRequest): Response<Unit>
 
-    /** Server sám určí aktuální minutu hráče; klient nic neposílá. */
+    /** Server sám určí aktuální minutu hráče; klient posílá jen volitelný agregát používání telefonu. */
     @POST("v1/catches")
-    suspend fun createCatch(): Response<CatchResult>
+    suspend fun createCatch(@Body body: CreateCatchRequest): Response<CatchResult>
 }
 
 object ApiFactory {

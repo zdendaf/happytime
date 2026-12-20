@@ -93,8 +93,8 @@ adb shell am start -n cz.happytime.app/.ui.MainActivity
 ## Co ověřit ručně (akceptační kritéria, MAIN.md sekce 14)
 
 1. Nová instalace se zaregistruje a dostane `shareId`; stránka `/p/{shareId}` se otevře.
-2. Aplikace nepošle žádnou notifikaci a nežádá žádná oprávnění. Šťastného času (např. 11:11, 12:34, 15:00, 20:22) si musíte všimnout sami a v tu chvíli klepnout na „Chytit!“. Čekání ušetříte nastavením hodin telefonu těsně před šťastnou minutu; rozhoduje ale serverový čas, takže posunuté hodiny nepomohou.
-3. Klepnutí ve šťastné minutě ukáže minutu, vzor a body (11:11 = 100, 15:00 = 20). V jiné minutě se zamítne („Teď není šťastná minuta“). Druhé klepnutí téže minuty ve stejný den je odmítnuto.
+2. Aplikace nepošle žádnou notifikaci a nežádá žádná povinná oprávnění (volitelně „Přístup k používání“ kvůli bonusu). Šťastného času (např. 11:11, 12:34, 15:00, 20:22) si musíte všimnout sami a v tu chvíli klepnout na „Chytit!“. Čekání ušetříte nastavením hodin telefonu těsně před šťastnou minutu; rozhoduje ale serverový čas, takže posunuté hodiny nepomohou.
+3. Klepnutí ve šťastné minutě ukáže minutu, vzor a body (11:11 = 100, 15:00 = 20). S povoleným přístupem k využití se body násobí podle klidu (×2 až ×0,5), bez něj ×1. V jiné minutě se zamítne („Teď není šťastná minuta“). Druhé klepnutí téže minuty ve stejný den je odmítnuto.
 4. Chybné klepnutí: tři za den jsou zdarma, čtvrté stojí 5 bodů a zamkne tlačítko na 1 minutu (odpočet), další zdvojnásobují cooldown až na hodinu. Během cooldownu server odmítne i šťastnou minutu. Po půlnoci se počítadlo vynuluje.
 5. Hráč je vidět na `/` a v `GET /v1/leaderboard`.
 6. Po změně časové zóny telefonu a návratu do aplikace server počítá minutu v nové zóně (nejvýše jedna změna za 24 hodin).

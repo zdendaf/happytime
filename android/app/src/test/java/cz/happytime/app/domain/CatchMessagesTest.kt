@@ -46,4 +46,12 @@ class CatchMessagesTest {
     fun cooldownMessageShowsRemainingTime() {
         assertEquals("Cooldown po chybných klepnutích, zkus to za 0:40.", CatchMessages.cooldown(40))
     }
+
+    @Test
+    fun pointsShowBonusBreakdownOnlyWhenThereIsOne() {
+        assertEquals("+80 b.", CatchMessages.points(80, 1.0, 80))
+        assertEquals("80 b. × 1,5 = 120 b.", CatchMessages.points(80, 1.5, 120))
+        assertEquals("100 b. × 2,0 = 200 b.", CatchMessages.points(100, 2.0, 200))
+        assertEquals("100 b. × 0,5 = 50 b.", CatchMessages.points(100, 0.5, 50))
+    }
 }

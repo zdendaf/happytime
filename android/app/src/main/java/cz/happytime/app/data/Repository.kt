@@ -53,7 +53,8 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
     }
 
     /** Klepnutí hráče: server rozhodne, jestli je právě šťastná minuta, a vrátí body nebo chybu (`not_lucky_minute`). */
-    suspend fun catchNow(): Outcome<CatchResult> = call { api.createCatch() }
+    suspend fun catchNow(usageMinutes: Int?): Outcome<CatchResult> =
+        call { api.createCatch(CreateCatchRequest(usageMinutes)) }
 
     private suspend fun callNoBody(block: suspend () -> retrofit2.Response<Unit>): Outcome<Unit> = try {
         val r = block()
