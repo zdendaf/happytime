@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // IANA zóny hráčů; distroless image nemá systémová data zón
 
 	apphttp "github.com/zdendaf/happytime/backend/internal/http"
 	"github.com/zdendaf/happytime/backend/internal/store"

@@ -194,7 +194,13 @@ type RegisterPlayerRequest struct {
 	DeviceHash string `json:"deviceHash"`
 	Nickname   string `json:"nickname"`
 
-	// TzOffset Offset lokální časové zóny vůči UTC v minutách.
+	// TimeZone IANA název časové zóny, např. `Europe/Prague`.
+	//
+	// Example: Europe/Prague
+	TimeZone *TimeZoneName `json:"timeZone,omitempty"`
+
+	// TzOffset Aktuální offset lokální časové zóny vůči UTC v minutách. Používá se jako
+	// záloha, dokud hráč neoznámí `timeZone`.
 	TzOffset int `json:"tzOffset"`
 }
 
@@ -215,6 +221,19 @@ type ServerTime struct {
 	ServerTimeMs int64 `json:"serverTimeMs"`
 }
 
+// SetTimeZoneRequest defines model for SetTimeZoneRequest.
+type SetTimeZoneRequest struct {
+	// TimeZone IANA název časové zóny, např. `Europe/Prague`.
+	//
+	// Example: Europe/Prague
+	TimeZone TimeZoneName `json:"timeZone"`
+}
+
+// TimeZoneName IANA název časové zóny, např. `Europe/Prague`.
+//
+// Example: Europe/Prague
+type TimeZoneName = string
+
 // GetLeaderboardParams defines parameters for GetLeaderboard.
 type GetLeaderboardParams struct {
 	Period *LeaderboardPeriod `form:"period,omitempty" json:"period,omitempty"`
@@ -227,6 +246,9 @@ type CreateCatchJSONRequestBody = CreateCatchRequest
 
 // RegisterPlayerJSONRequestBody defines body for RegisterPlayer for application/json ContentType.
 type RegisterPlayerJSONRequestBody = RegisterPlayerRequest
+
+// SetPlayerTimeZoneJSONRequestBody defines body for SetPlayerTimeZone for application/json ContentType.
+type SetPlayerTimeZoneJSONRequestBody = SetTimeZoneRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -254,6 +276,9 @@ type ServerInterface interface {
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(w http.ResponseWriter, r *http.Request)
+	// SetPlayerTimeZone Nastavení časové zóny hráče
+	// (PUT /v1/players/me/timezone)
+	SetPlayerTimeZone(w http.ResponseWriter, r *http.Request)
 	// GetTime Serverový čas
 	// (GET /v1/time)
 	GetTime(w http.ResponseWriter, r *http.Request)
@@ -307,6 +332,12 @@ func (_ Unimplemented) ListLuckyMinutes(w http.ResponseWriter, r *http.Request) 
 // RegisterPlayer Anonymní registrace hráče
 // (POST /v1/players)
 func (_ Unimplemented) RegisterPlayer(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetPlayerTimeZone Nastavení časové zóny hráče
+// (PUT /v1/players/me/timezone)
+func (_ Unimplemented) SetPlayerTimeZone(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -494,6 +525,20 @@ func (siw *ServerInterfaceWrapper) RegisterPlayer(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// SetPlayerTimeZone operation middleware
+func (siw *ServerInterfaceWrapper) SetPlayerTimeZone(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPlayerTimeZone(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTime operation middleware
 func (siw *ServerInterfaceWrapper) GetTime(w http.ResponseWriter, r *http.Request) {
 
@@ -627,6 +672,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/players", wrapper.RegisterPlayer)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/players/me/timezone", wrapper.SetPlayerTimeZone)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/time", wrapper.GetTime)
@@ -1019,6 +1067,64 @@ func (response RegisterPlayer409JSONResponse) VisitRegisterPlayerResponse(w http
 	return err
 }
 
+type SetPlayerTimeZoneRequestObject struct {
+	Body *SetPlayerTimeZoneJSONRequestBody
+}
+
+type SetPlayerTimeZoneResponseObject interface {
+	VisitSetPlayerTimeZoneResponse(w http.ResponseWriter) error
+}
+
+type SetPlayerTimeZone204Response struct {
+}
+
+func (response SetPlayerTimeZone204Response) VisitSetPlayerTimeZoneResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPlayerTimeZone400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetPlayerTimeZone400JSONResponse) VisitSetPlayerTimeZoneResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlayerTimeZone401JSONResponse Error
+
+func (response SetPlayerTimeZone401JSONResponse) VisitSetPlayerTimeZoneResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlayerTimeZone429JSONResponse Error
+
+func (response SetPlayerTimeZone429JSONResponse) VisitSetPlayerTimeZoneResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTimeRequestObject struct {
 }
 
@@ -1066,6 +1172,9 @@ type StrictServerInterface interface {
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(ctx context.Context, request RegisterPlayerRequestObject) (RegisterPlayerResponseObject, error)
+	// SetPlayerTimeZone Nastavení časové zóny hráče
+	// (PUT /v1/players/me/timezone)
+	SetPlayerTimeZone(ctx context.Context, request SetPlayerTimeZoneRequestObject) (SetPlayerTimeZoneResponseObject, error)
 	// GetTime Serverový čas
 	// (GET /v1/time)
 	GetTime(ctx context.Context, request GetTimeRequestObject) (GetTimeResponseObject, error)
@@ -1316,6 +1425,37 @@ func (sh *strictHandler) RegisterPlayer(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RegisterPlayerResponseObject); ok {
 		if err := validResponse.VisitRegisterPlayerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPlayerTimeZone operation middleware
+func (sh *strictHandler) SetPlayerTimeZone(w http.ResponseWriter, r *http.Request) {
+	var request SetPlayerTimeZoneRequestObject
+
+	var body SetPlayerTimeZoneJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetPlayerTimeZone(ctx, request.(SetPlayerTimeZoneRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPlayerTimeZone")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPlayerTimeZoneResponseObject); ok {
+		if err := validResponse.VisitSetPlayerTimeZoneResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

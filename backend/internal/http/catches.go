@@ -52,7 +52,7 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		usage = &c
 	}
 
-	localDate, inWindow := timesync.CatchWindow(now, player.TzOffset, lucky.Minute)
+	localDate, inWindow := timesync.CatchWindow(now, timesync.Location(player.TzName, player.TzOffset), lucky.Minute)
 	if !inWindow {
 		return api.CreateCatch422JSONResponse{Code: api.OutsideWindow, Message: "outside of the lucky minute window"}, nil
 	}

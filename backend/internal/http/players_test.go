@@ -104,3 +104,21 @@ func TestRegisterPlayerNicknameRuneCount(t *testing.T) {
 		t.Fatalf("status = %d, body=%s", resp.StatusCode, out)
 	}
 }
+
+func TestRegisterPlayerTimeZone(t *testing.T) {
+	ts := newTestServer(t)
+	resp, out := post(t, ts.URL+"/v1/players", map[string]any{
+		"deviceHash": testHash, "nickname": "abc", "tzOffset": 60, "timeZone": "Europe/Prague",
+	})
+	if resp.StatusCode != 201 {
+		t.Fatalf("status = %d, body=%s", resp.StatusCode, out)
+	}
+	for _, bad := range []string{"Nowhere/Land", "Local", "../etc/passwd", "x y"} {
+		resp, out := post(t, ts.URL+"/v1/players", map[string]any{
+			"deviceHash": strings.Repeat("cd", 32), "nickname": "abc", "tzOffset": 0, "timeZone": bad,
+		})
+		if resp.StatusCode != 400 || errCode(out) != "invalid_request" {
+			t.Errorf("timeZone %q: %d %s", bad, resp.StatusCode, out)
+		}
+	}
+}

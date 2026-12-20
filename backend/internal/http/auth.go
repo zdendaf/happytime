@@ -13,7 +13,7 @@ import (
 type ctxKey struct{}
 
 // Cesty vyžadující Bearer token (podle security v openapi.yaml).
-var protectedPrefixes = []string{"/v1/catches", "/v1/lucky-minutes", "/v1/leaderboard"}
+var protectedPrefixes = []string{"/v1/catches", "/v1/lucky-minutes", "/v1/leaderboard", "/v1/players/me"}
 
 func isProtected(path string) bool {
 	for _, p := range protectedPrefixes {

@@ -65,6 +65,34 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
 
+  /v1/players/me/timezone:
+    put:
+      tags: [players]
+      operationId: setPlayerTimeZone
+      summary: Nastavení časové zóny hráče
+      description: |
+        Hráč oznámí svou IANA časovou zónu (např. `Europe/Prague`). Server podle ní
+        počítá okno šťastné minuty včetně letního času. Stejná zóna jako uložená
+        je no-op (204) a limit se jí netýká. Jiná zóna je povolena nejvýše jednou
+        za 24 hodin, jinak 429 `rate_limited`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetTimeZoneRequest"
+      responses:
+        "204":
+          description: Zóna uložena
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+
   /v1/time:
     get:
       tags: [game]
@@ -286,9 +314,28 @@ components:
           maxLength: 24
         tzOffset:
           type: integer
-          description: Offset lokální časové zóny vůči UTC v minutách.
+          description: |
+            Aktuální offset lokální časové zóny vůči UTC v minutách. Používá se jako
+            záloha, dokud hráč neoznámí `timeZone`.
           minimum: -720
           maximum: 840
+        timeZone:
+          $ref: "#/components/schemas/TimeZoneName"
+
+    TimeZoneName:
+      type: string
+      description: IANA název časové zóny, např. `Europe/Prague`.
+      minLength: 1
+      maxLength: 64
+      pattern: "^[A-Za-z0-9_+\\-]+(/[A-Za-z0-9_+\\-]+)*$"
+      example: Europe/Prague
+
+    SetTimeZoneRequest:
+      type: object
+      required: [timeZone]
+      properties:
+        timeZone:
+          $ref: "#/components/schemas/TimeZoneName"
 
     RegisterPlayerResponse:
       type: object

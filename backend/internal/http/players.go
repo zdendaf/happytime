@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -24,6 +25,8 @@ const (
 	nicknameMax = 24
 	tzMin       = -720
 	tzMax       = 840
+
+	tzChangeMinInterval = 24 * time.Hour
 )
 
 func (s *Server) RegisterPlayer(ctx context.Context, req api.RegisterPlayerRequestObject) (api.RegisterPlayerResponseObject, error) {
@@ -39,6 +42,13 @@ func (s *Server) RegisterPlayer(ctx context.Context, req api.RegisterPlayerReque
 		return invalid(fmt.Sprintf("nickname must be %d-%d printable characters", nicknameMin, nicknameMax)), nil
 	case b.TzOffset < tzMin || b.TzOffset > tzMax:
 		return invalid("tzOffset out of range"), nil
+	}
+	tzName := ""
+	if b.TimeZone != nil {
+		tzName = *b.TimeZone
+		if !validTimeZone(tzName) {
+			return invalid("unknown timeZone"), nil
+		}
 	}
 
 	token, err := randomString(32) // 256 bitů
@@ -56,6 +66,7 @@ func (s *Server) RegisterPlayer(ctx context.Context, req api.RegisterPlayerReque
 		Nickname:   nickname,
 		ShareID:    shareID,
 		TzOffset:   b.TzOffset,
+		TzName:     tzName,
 		CreatedAt:  s.clock.Now().UnixMilli(),
 	})
 	if errors.Is(err, store.ErrDeviceRegistered) {
@@ -65,6 +76,36 @@ func (s *Server) RegisterPlayer(ctx context.Context, req api.RegisterPlayerReque
 		return nil, err
 	}
 	return api.RegisterPlayer201JSONResponse{PlayerId: id, Token: token, ShareId: shareID}, nil
+}
+
+// SetPlayerTimeZone uloží IANA zónu hráče; jiná zóna je povolena nejvýše jednou za 24 h.
+func (s *Server) SetPlayerTimeZone(ctx context.Context, req api.SetPlayerTimeZoneRequestObject) (api.SetPlayerTimeZoneResponseObject, error) {
+	player, ok := playerFrom(ctx)
+	if !ok {
+		return api.SetPlayerTimeZone401JSONResponse{Code: api.Unauthorized, Message: "missing or invalid token"}, nil
+	}
+	if req.Body == nil || !validTimeZone(req.Body.TimeZone) {
+		return api.SetPlayerTimeZone400JSONResponse{ErrorJSONResponse: api.ErrorJSONResponse{
+			Code: api.InvalidRequest, Message: "unknown timeZone",
+		}}, nil
+	}
+	err := s.store.SetTimeZone(ctx, player.ID, req.Body.TimeZone, s.clock.Now().UnixMilli(), tzChangeMinInterval)
+	if errors.Is(err, store.ErrTimeZoneChangedRecently) {
+		return api.SetPlayerTimeZone429JSONResponse{Code: api.RateLimited, Message: "time zone can be changed once per 24 hours"}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.SetPlayerTimeZone204Response{}, nil
+}
+
+// validTimeZone povolí jen skutečné IANA názvy (ne "Local", ne prázdné).
+func validTimeZone(name string) bool {
+	if name == "" || name == "Local" || len(name) > 64 {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
 }
 
 func invalid(msg string) api.RegisterPlayerResponseObject {

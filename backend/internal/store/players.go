@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -21,16 +22,22 @@ type NewPlayer struct {
 	Nickname   string
 	ShareID    string
 	TzOffset   int
-	CreatedAt  int64 // unix ms
+	TzName     string // IANA zóna; prázdné = neoznámeno
+	CreatedAt  int64  // unix ms
 }
 
 // CreatePlayer vloží hráče a vrátí jeho ID.
 // Při duplicitním device_hash vrací ErrDeviceRegistered.
 func (s *Store) CreatePlayer(ctx context.Context, p NewPlayer) (int64, error) {
+	// Zóna oznámená při registraci se počítá jako změna, ať limit 24 h platí od začátku.
+	var tzChangedAt any
+	if p.TzName != "" {
+		tzChangedAt = p.CreatedAt
+	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO players (device_hash, token_hash, nickname, share_id, tz_offset, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		p.DeviceHash, p.TokenHash, p.Nickname, p.ShareID, p.TzOffset, p.CreatedAt)
+		`INSERT INTO players (device_hash, token_hash, nickname, share_id, tz_offset, tz_name, tz_changed_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
+		p.DeviceHash, p.TokenHash, p.Nickname, p.ShareID, p.TzOffset, p.TzName, tzChangedAt, p.CreatedAt)
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE &&
@@ -49,13 +56,15 @@ var ErrNotFound = errors.New("not found")
 type Player struct {
 	ID       int64
 	TzOffset int
+	TzName   string // prázdné = zóna neoznámena, platí TzOffset
 }
 
 // PlayerByTokenHash najde hráče podle hashe tokenu.
 func (s *Store) PlayerByTokenHash(ctx context.Context, tokenHash string) (Player, error) {
 	var p Player
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, tz_offset FROM players WHERE token_hash = ?`, tokenHash).Scan(&p.ID, &p.TzOffset)
+		`SELECT id, tz_offset, COALESCE(tz_name, '') FROM players WHERE token_hash = ?`, tokenHash).
+		Scan(&p.ID, &p.TzOffset, &p.TzName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Player{}, ErrNotFound
 	}
@@ -63,6 +72,33 @@ func (s *Store) PlayerByTokenHash(ctx context.Context, tokenHash string) (Player
 		return Player{}, fmt.Errorf("select player: %w", err)
 	}
 	return p, nil
+}
+
+// ErrTimeZoneChangedRecently značí, že hráč změnil zónu před méně než minimálním intervalem.
+var ErrTimeZoneChangedRecently = errors.New("time zone changed recently")
+
+// SetTimeZone uloží zónu hráče. Stejná zóna jako uložená je no-op (nespotřebuje limit).
+// Jiná zóna je povolena, jen pokud od poslední změny uplynulo minInterval, jinak
+// vrací ErrTimeZoneChangedRecently. První oznámení zóny (tz_changed_at NULL) je vždy povoleno.
+func (s *Store) SetTimeZone(ctx context.Context, playerID int64, name string, nowMs int64, minInterval time.Duration) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE players SET tz_name = ?, tz_changed_at = ?
+		 WHERE id = ? AND tz_name IS NOT ? AND (tz_changed_at IS NULL OR tz_changed_at <= ?)`,
+		name, nowMs, playerID, name, nowMs-minInterval.Milliseconds())
+	if err != nil {
+		return fmt.Errorf("update time zone: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		return nil
+	}
+	var cur sql.NullString
+	if err := s.db.QueryRowContext(ctx, `SELECT tz_name FROM players WHERE id = ?`, playerID).Scan(&cur); err != nil {
+		return fmt.Errorf("select time zone: %w", err)
+	}
+	if cur.Valid && cur.String == name {
+		return nil
+	}
+	return ErrTimeZoneChangedRecently
 }
 
 // LastCatch je poslední zachycení hráče.

@@ -264,3 +264,88 @@ func TestRateLimiter(t *testing.T) {
 		t.Fatal("window expired")
 	}
 }
+
+func tzPut(t *testing.T, ts *httptest.Server, token, zone string) (*nethttp.Response, []byte) {
+	t.Helper()
+	return call(t, "PUT", ts.URL+"/v1/players/me/timezone", token, map[string]any{"timeZone": zone})
+}
+
+func TestSetTimeZoneAuthAndValidation(t *testing.T) {
+	ts := newTestServer(t)
+	tok := register(t, ts, "ab", 0)
+	if resp, out := tzPut(t, ts, "", "Europe/Prague"); resp.StatusCode != 401 || errCode(out) != "unauthorized" {
+		t.Fatalf("no token: %d %s", resp.StatusCode, out)
+	}
+	for _, bad := range []string{"Nowhere/Land", "Local", "", "../x"} {
+		if resp, out := tzPut(t, ts, tok, bad); resp.StatusCode != 400 || errCode(out) != "invalid_request" {
+			t.Errorf("zone %q: %d %s", bad, resp.StatusCode, out)
+		}
+	}
+	if resp, out := tzPut(t, ts, tok, "Europe/Prague"); resp.StatusCode != 204 {
+		t.Fatalf("valid zone: %d %s", resp.StatusCode, out)
+	}
+}
+
+func TestSetTimeZoneLimitedToOncePerDay(t *testing.T) {
+	clock := &testClock{t: t1111}
+	ts := newTestServerWithClock(t, clock)
+	tok := register(t, ts, "ab", 0)
+
+	if resp, out := tzPut(t, ts, tok, "Europe/Prague"); resp.StatusCode != 204 {
+		t.Fatalf("first: %d %s", resp.StatusCode, out)
+	}
+	// stejná zóna je no-op a limit nespotřebuje
+	if resp, out := tzPut(t, ts, tok, "Europe/Prague"); resp.StatusCode != 204 {
+		t.Fatalf("same zone: %d %s", resp.StatusCode, out)
+	}
+	// jiná zóna hned po změně: 429
+	clock.t = t1111.Add(time.Hour)
+	if resp, out := tzPut(t, ts, tok, "America/New_York"); resp.StatusCode != 429 || errCode(out) != "rate_limited" {
+		t.Fatalf("too soon: %d %s", resp.StatusCode, out)
+	}
+	// po 24 h projde
+	clock.t = t1111.Add(24*time.Hour + time.Second)
+	if resp, out := tzPut(t, ts, tok, "America/New_York"); resp.StatusCode != 204 {
+		t.Fatalf("after 24h: %d %s", resp.StatusCode, out)
+	}
+}
+
+func TestCatchUsesIANAZoneAcrossDST(t *testing.T) {
+	// 28. 3. 2027 09:11:30 UTC = 11:11 v Praze (letní čas, UTC+2).
+	clock := &testClock{t: time.Date(2027, 3, 28, 9, 11, 30, 0, time.UTC)}
+	ts := newTestServerWithClock(t, clock)
+	// registrace se zimním offsetem +60: bez zóny by klepnutí neprošlo
+	tok := register(t, ts, "ab", 60)
+	body := map[string]any{"luckyMinute": "11:11"}
+	if resp, out := call(t, "POST", ts.URL+"/v1/catches", tok, body); resp.StatusCode != 422 || errCode(out) != "outside_window" {
+		t.Fatalf("stale offset must not match: %d %s", resp.StatusCode, out)
+	}
+	if resp, out := tzPut(t, ts, tok, "Europe/Prague"); resp.StatusCode != 204 {
+		t.Fatalf("set zone: %d %s", resp.StatusCode, out)
+	}
+	resp, out := call(t, "POST", ts.URL+"/v1/catches", tok, body)
+	if resp.StatusCode != 201 {
+		t.Fatalf("after zone set: %d %s", resp.StatusCode, out)
+	}
+	if !strings.Contains(string(out), `"localDate":"2027-03-28"`) {
+		t.Fatalf("localDate: %s", out)
+	}
+}
+
+func TestZoneAtRegistrationCountsTowardLimit(t *testing.T) {
+	ts := newTestServer(t)
+	resp, out := post(t, ts.URL+"/v1/players", map[string]any{
+		"deviceHash": strings.Repeat("ab", 32), "nickname": "tester", "tzOffset": 60, "timeZone": "Europe/Prague",
+	})
+	if resp.StatusCode != 201 {
+		t.Fatalf("register: %d %s", resp.StatusCode, out)
+	}
+	var r struct{ Token string }
+	_ = json.Unmarshal(out, &r)
+	if resp, out := tzPut(t, ts, r.Token, "Europe/Prague"); resp.StatusCode != 204 {
+		t.Fatalf("same zone: %d %s", resp.StatusCode, out)
+	}
+	if resp, out := tzPut(t, ts, r.Token, "Asia/Tokyo"); resp.StatusCode != 429 {
+		t.Fatalf("other zone right after registration: %d %s", resp.StatusCode, out)
+	}
+}
