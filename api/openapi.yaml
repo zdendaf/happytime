@@ -184,6 +184,21 @@ paths:
               schema:
                 type: string
 
+  /og.png:
+    get:
+      tags: [web]
+      operationId: getOgImage
+      security: []
+      summary: Obrázek pro náhledy (og:image)
+      responses:
+        "200":
+          description: PNG 1200×630
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+
   /p/{shareId}:
     get:
       tags: [web]

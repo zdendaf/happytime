@@ -236,6 +236,9 @@ type ServerInterface interface {
 	// GetHealth Liveness
 	// (GET /healthz)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// GetOgImage Obrázek pro náhledy (og:image)
+	// (GET /og.png)
+	GetOgImage(w http.ResponseWriter, r *http.Request)
 	// GetPlayerPage HTML stránka hráče s OG tagy
 	// (GET /p/{shareId})
 	GetPlayerPage(w http.ResponseWriter, r *http.Request, shareId string)
@@ -268,6 +271,12 @@ func (_ Unimplemented) GetLeaderboardPage(w http.ResponseWriter, r *http.Request
 // GetHealth Liveness
 // (GET /healthz)
 func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOgImage Obrázek pro náhledy (og:image)
+// (GET /og.png)
+func (_ Unimplemented) GetOgImage(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -335,6 +344,20 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOgImage operation middleware
+func (siw *ServerInterfaceWrapper) GetOgImage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOgImage(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -621,6 +644,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/", wrapper.GetLeaderboardPage)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/og.png", wrapper.GetOgImage)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/p/{shareId}", wrapper.GetPlayerPage)
 	})
 
@@ -688,6 +714,33 @@ func (response GetHealth503JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOgImageRequestObject struct {
+}
+
+type GetOgImageResponseObject interface {
+	VisitGetOgImageResponse(w http.ResponseWriter) error
+}
+
+type GetOgImage200ImagepngResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetOgImage200ImagepngResponse) VisitGetOgImageResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/png")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
 	return err
 }
 
@@ -995,6 +1048,9 @@ type StrictServerInterface interface {
 	// GetHealth Liveness
 	// (GET /healthz)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// GetOgImage Obrázek pro náhledy (og:image)
+	// (GET /og.png)
+	GetOgImage(ctx context.Context, request GetOgImageRequestObject) (GetOgImageResponseObject, error)
 	// GetPlayerPage HTML stránka hráče s OG tagy
 	// (GET /p/{shareId})
 	GetPlayerPage(ctx context.Context, request GetPlayerPageRequestObject) (GetPlayerPageResponseObject, error)
@@ -1098,6 +1154,30 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOgImage operation middleware
+func (sh *strictHandler) GetOgImage(w http.ResponseWriter, r *http.Request) {
+	var request GetOgImageRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOgImage(ctx, request.(GetOgImageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOgImage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOgImageResponseObject); ok {
+		if err := validResponse.VisitGetOgImageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

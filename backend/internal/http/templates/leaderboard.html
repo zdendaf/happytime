@@ -1,0 +1,13 @@
+{{template "head" .}}
+<h1>Happytime – žebříček</h1>
+{{if .Items}}
+<table>
+<thead><tr><th class="n">#</th><th>Hráč</th><th class="n">Body</th><th class="n">Zachycení</th></tr></thead>
+<tbody>
+{{range .Items}}<tr><td class="n">{{.Rank}}</td><td><a href="/p/{{.ShareID}}">{{.Nickname}}</a></td><td class="n">{{.Score}}</td><td class="n">{{.Catches}}</td></tr>
+{{end}}</tbody>
+</table>
+{{else}}
+<p class="muted">Zatím nikdo nic nezachytil.</p>
+{{end}}
+{{template "foot"}}

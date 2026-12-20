@@ -37,7 +37,7 @@ func newTestServerWithClock(t *testing.T, clock timesync.Clock) *httptest.Server
 	}
 	t.Cleanup(func() { st.Close() })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ts := httptest.NewServer(NewServer(st, clock, log).Handler())
+	ts := httptest.NewServer(NewServer(st, clock, log, "https://example.test").Handler())
 	t.Cleanup(ts.Close)
 	return ts
 }

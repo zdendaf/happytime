@@ -4,7 +4,6 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	nethttp "net/http"
 
@@ -13,21 +12,20 @@ import (
 	"github.com/zdendaf/happytime/backend/internal/timesync"
 )
 
-var errNotImplemented = errors.New("not implemented")
-
 // Server implementuje api.StrictServerInterface.
 type Server struct {
 	store *store.Store
 	clock timesync.Clock
 	log   *slog.Logger
 
+	publicURL    string
 	catchLimiter *rateLimiter
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)
 
-func NewServer(st *store.Store, clock timesync.Clock, log *slog.Logger) *Server {
-	return &Server{store: st, clock: clock, log: log, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow)}
+func NewServer(st *store.Store, clock timesync.Clock, log *slog.Logger, publicURL string) *Server {
+	return &Server{store: st, clock: clock, log: log, publicURL: publicURL, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow)}
 }
 
 // Handler vrací kořenový http.Handler s napojeným API.
@@ -37,20 +35,17 @@ func (s *Server) Handler() nethttp.Handler {
 			writeError(w, nethttp.StatusBadRequest, api.InvalidRequest, err.Error())
 		},
 		ResponseErrorHandlerFunc: func(w nethttp.ResponseWriter, r *nethttp.Request, err error) {
-			if errors.Is(err, errNotImplemented) {
-				writeError(w, nethttp.StatusNotImplemented, api.Unavailable, "not implemented")
-				return
-			}
 			s.log.Error("handler failed", "path", r.URL.Path, "err", err)
 			writeError(w, nethttp.StatusInternalServerError, api.Unavailable, "internal error")
 		},
 	})
-	return api.HandlerWithOptions(strict, api.ChiServerOptions{
+	h := api.HandlerWithOptions(strict, api.ChiServerOptions{
 		Middlewares: []api.MiddlewareFunc{s.authMiddleware},
 		ErrorHandlerFunc: func(w nethttp.ResponseWriter, r *nethttp.Request, err error) {
 			writeError(w, nethttp.StatusBadRequest, api.InvalidRequest, err.Error())
 		},
 	})
+	return securityHeaders(h)
 }
 
 func writeError(w nethttp.ResponseWriter, status int, code api.ErrorCode, msg string) {
@@ -74,11 +69,3 @@ func (s *Server) GetTime(_ context.Context, _ api.GetTimeRequestObject) (api.Get
 }
 
 // Zatím neimplementováno (krok 5) – vrací 501.
-
-func (s *Server) GetLeaderboardPage(context.Context, api.GetLeaderboardPageRequestObject) (api.GetLeaderboardPageResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (s *Server) GetPlayerPage(context.Context, api.GetPlayerPageRequestObject) (api.GetPlayerPageResponseObject, error) {
-	return nil, errNotImplemented
-}

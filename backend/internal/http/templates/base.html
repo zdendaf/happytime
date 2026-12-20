@@ -1,0 +1,36 @@
+{{define "head"}}<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<meta name="description" content="{{.Description}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Happytime">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.Description}}">
+<meta property="og:url" content="{{.URL}}">
+<meta property="og:image" content="{{.ImageURL}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+body{font:16px/1.5 system-ui,sans-serif;background:#1b1f3b;color:#f4f4f8;margin:0}
+main{max-width:40rem;margin:0 auto;padding:2rem 1rem}
+h1{color:#ffd23f;margin-top:0}
+a{color:#ffd23f}
+table{width:100%;border-collapse:collapse}
+th,td{padding:.4rem .5rem;text-align:left;border-bottom:1px solid #353a63}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.big{font-size:3rem;font-weight:700;color:#ffd23f}
+.muted{color:#a9acc8}
+</style>
+</head>
+<body>
+<main>
+{{end}}
+{{define "foot"}}
+</main>
+</body>
+</html>
+{{end}}

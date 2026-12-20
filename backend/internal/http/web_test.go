@@ -1,0 +1,161 @@
+package http
+
+import (
+	"bytes"
+	"encoding/json"
+	"image/png"
+	"io"
+	nethttp "net/http"
+	"strings"
+	"testing"
+)
+
+func get(t *testing.T, url string) (*nethttp.Response, string) {
+	t.Helper()
+	resp, err := nethttp.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+func registerFull(t *testing.T, base, id, nick string) (token, shareID string) {
+	t.Helper()
+	resp, out := post(t, base+"/v1/players", map[string]any{"deviceHash": strings.Repeat(id, 32), "nickname": nick, "tzOffset": 0})
+	if resp.StatusCode != 201 {
+		t.Fatalf("register: %d %s", resp.StatusCode, out)
+	}
+	var r struct{ Token, ShareID string }
+	_ = json.Unmarshal(out, &r)
+	return r.Token, r.ShareID
+}
+
+func TestPlayerPageOGTags(t *testing.T) {
+	ts := newTestServerWithClock(t, &testClock{t: t1111})
+	tok, share := registerFull(t, ts.URL, "aa", "Alice")
+	catch(t, ts.URL, tok, "11:11", 0) // 200 b.
+
+	resp, body := get(t, ts.URL+"/p/"+share)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d: %s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		`<meta property="og:title" content="Alice – Happytime">`,
+		`<meta property="og:url" content="https://example.test/p/` + share + `">`,
+		`<meta property="og:image" content="https://example.test/og.png">`,
+		`<meta property="og:description" content="Alice má 200 b. za 1 zachycených`,
+		`og:type`,
+		`11:11`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in:\n%s", want, body)
+		}
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("content-type %q", ct)
+	}
+	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "default-src 'none'") ||
+		resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("security headers: %v", resp.Header)
+	}
+	// stránka nesmí prozradit interní věci
+	if strings.Contains(body, tok) || strings.Contains(body, strings.Repeat("aa", 32)) {
+		t.Error("leaks private data")
+	}
+}
+
+func TestPlayerPageWithoutCatches(t *testing.T) {
+	ts := newTestServer(t)
+	_, share := registerFull(t, ts.URL, "aa", "Alice")
+	resp, body := get(t, ts.URL+"/p/"+share)
+	if resp.StatusCode != 200 || !strings.Contains(body, "0 b.") || strings.Contains(body, "Poslední") {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+}
+
+func TestPlayerPageEscapesNickname(t *testing.T) {
+	ts := newTestServer(t)
+	nick := `<script>"x"&'y'</script>`
+	_, share := registerFull(t, ts.URL, "aa", nick)
+
+	for _, url := range []string{ts.URL + "/p/" + share, ts.URL + "/"} {
+		_, body := get(t, url)
+		if strings.Contains(body, "<script>") {
+			t.Errorf("%s: unescaped nickname:\n%s", url, body)
+		}
+		if url == ts.URL+"/p/"+share && !strings.Contains(body, "&lt;script&gt;") {
+			t.Errorf("escaped nickname missing:\n%s", body)
+		}
+	}
+	// ani v atributu meta nesmí jít uvozovkou vystoupit
+	_, body := get(t, ts.URL+"/p/"+share)
+	if strings.Contains(body, `content="<script`) || strings.Contains(body, `"x"&`) {
+		t.Errorf("attribute breakout:\n%s", body)
+	}
+}
+
+func TestPlayerPageNotFoundIsUniform(t *testing.T) {
+	ts := newTestServer(t)
+	registerFull(t, ts.URL, "aa", "Alice")
+	var first string
+	for i, path := range []string{"/p/doesnotexist1234", "/p/short", "/p/" + strings.Repeat("a", 200), "/p/%3Cscript%3E", "/p/aaaaaaaa"} {
+		resp, body := get(t, ts.URL+path)
+		if resp.StatusCode != 404 {
+			t.Errorf("%s: %d", path, resp.StatusCode)
+		}
+		if i == 0 {
+			first = body
+		} else if body != first {
+			t.Errorf("%s: body differs from first 404", path)
+		}
+	}
+}
+
+func TestLeaderboardPage(t *testing.T) {
+	ts := newTestServerWithClock(t, &testClock{t: t1111})
+	_, body := get(t, ts.URL+"/")
+	if !strings.Contains(body, "Zatím nikdo") {
+		t.Fatalf("empty state:\n%s", body)
+	}
+	tok1, s1 := registerFull(t, ts.URL, "aa", "Alice")
+	tok2, _ := registerFull(t, ts.URL, "bb", "Bob")
+	catch(t, ts.URL, tok1, "11:11", 0)
+	catch(t, ts.URL, tok2, "11:11", 40)
+
+	resp, body := get(t, ts.URL+"/")
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	ia, ib := strings.Index(body, "Alice"), strings.Index(body, "Bob")
+	if ia < 0 || ib < 0 || ia > ib {
+		t.Fatalf("order wrong:\n%s", body)
+	}
+	if !strings.Contains(body, `href="/p/`+s1+`"`) || !strings.Contains(body, `og:title`) {
+		t.Fatalf("link/og missing:\n%s", body)
+	}
+	if strings.Contains(body, "<script") {
+		t.Error("page must not contain scripts")
+	}
+}
+
+func TestOGImage(t *testing.T) {
+	ts := newTestServer(t)
+	resp, err := nethttp.Get(ts.URL + "/og.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/png" {
+		t.Fatalf("%d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 1200 || b.Dy() != 630 {
+		t.Fatalf("size %v", b)
+	}
+}

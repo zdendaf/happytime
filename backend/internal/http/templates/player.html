@@ -1,0 +1,7 @@
+{{template "head" .}}
+<p><a href="/">← Žebříček</a></p>
+<h1>{{.Nickname}}</h1>
+<p class="big">{{.TotalScore}} b.</p>
+<p>Zachycení: {{.Catches}}</p>
+{{if .HasLast}}<p class="muted">Poslední: {{.LastMinute}} dne {{.LastDate}} ({{.LastScore}} b.)</p>{{end}}
+{{template "foot"}}

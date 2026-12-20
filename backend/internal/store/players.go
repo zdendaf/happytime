@@ -64,3 +64,51 @@ func (s *Store) PlayerByTokenHash(ctx context.Context, tokenHash string) (Player
 	}
 	return p, nil
 }
+
+// LastCatch je poslední zachycení hráče.
+type LastCatch struct {
+	LuckyMinute string
+	LocalDate   string
+	Score       int
+}
+
+// PlayerSummary je veřejný souhrn hráče pro webovou stránku.
+type PlayerSummary struct {
+	Nickname   string
+	ShareID    string
+	TotalScore int
+	Catches    int
+	Last       *LastCatch
+}
+
+// PlayerSummaryByShareID vrací veřejný souhrn hráče nebo ErrNotFound.
+func (s *Store) PlayerSummaryByShareID(ctx context.Context, shareID string) (PlayerSummary, error) {
+	var ps PlayerSummary
+	var playerID int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, nickname, share_id FROM players WHERE share_id = ?`, shareID).
+		Scan(&playerID, &ps.Nickname, &ps.ShareID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PlayerSummary{}, ErrNotFound
+	}
+	if err != nil {
+		return PlayerSummary{}, fmt.Errorf("select player: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(score), 0), COUNT(*) FROM catches WHERE player_id = ?`, playerID).
+		Scan(&ps.TotalScore, &ps.Catches); err != nil {
+		return PlayerSummary{}, fmt.Errorf("sum catches: %w", err)
+	}
+	var lc LastCatch
+	err = s.db.QueryRowContext(ctx,
+		`SELECT lucky_minute, local_date, score FROM catches
+		 WHERE player_id = ? ORDER BY received_at DESC, id DESC LIMIT 1`, playerID).
+		Scan(&lc.LuckyMinute, &lc.LocalDate, &lc.Score)
+	switch {
+	case err == nil:
+		ps.Last = &lc
+	case !errors.Is(err, sql.ErrNoRows):
+		return PlayerSummary{}, fmt.Errorf("last catch: %w", err)
+	}
+	return ps, nil
+}
