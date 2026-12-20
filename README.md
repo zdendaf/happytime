@@ -1,0 +1,78 @@
+# Šťastný čas (Happytime)
+
+Hra o šťastné minuty. Několikrát za den ukáže digitální čas zajímavou kombinaci číslic: **11:11**, **12:34**, **15:15**, **22:00**… Kdo si jí všimne a v tu chvíli klepne na tlačítko v aplikaci, získá body. Nikdo tě na šťastný čas neupozorní, notifikace ani budíky v aplikaci nejsou. Čas hlídáš sám.
+
+Hráči se porovnávají ve veřejném žebříčku: **https://happytime.napric-webai.cz/**
+
+## Instalace (Android 8.0+)
+
+1. Na telefonu otevři [poslední vydání](https://github.com/zdendaf/happytime/releases/latest) a stáhni `happytime-<verze>.apk`.
+2. Otevři stažený soubor. Android se zeptá, jestli povolit instalaci z tohoto zdroje (prohlížeče nebo správce souborů); povol to.
+3. Spusť aplikaci, zvol si přezdívku (2–24 znaků) a můžeš chytat.
+
+Nové verze se instalují stejným způsobem přes tu starou, účet i body zůstanou. APK jsou podepsaná jedním klíčem.
+
+## Jak hrát
+
+- Když si všimneš šťastné minuty, hned **klepni na „Chytit!“**. Server si čas určuje sám podle své hodiny a tvé časové zóny, hodiny telefonu nehrají roli. Klepnutí platí v celé šťastné minutě a ještě 5 sekund po jejím konci.
+- Každou šťastnou minutu lze za den chytit jednou. Další den ji můžeš chytit znovu.
+- Čím vzácnější vzor, tím víc bodů (viz níže). Šťastné minuty jsou i v noci, ale to už je tvoje věc.
+- **Klepnutí mimo šťastnou minutu je chyba.** Tři chyby denně jsou zdarma. Každá další stojí **5 bodů** a na chvíli zamkne tlačítko: 1, 2, 4, 8, 16, 32 a nakonec 60 minut. Počítadlo se nuluje o půlnoci v tvé časové zóně. Body nikdy neklesnou pod nulu.
+- **Bonus za klid (dobrovolný).** Když aplikaci povolíš přístup k využití telefonu, získáš násobek podle toho, jak málo jsi telefon používal za poslední hodinu. Posílá se jen počet minut, nikdy seznam aplikací.
+
+  | Používání za poslední hodinu | Násobek bodů |
+  |---|---|
+  | 0–5 minut | ×2,0 |
+  | 6–15 minut | ×1,5 |
+  | 16–30 minut | ×1,0 |
+  | víc než 30 minut | ×0,5 |
+  | bez povolení | ×1,0 |
+
+- **Hraní na jiném zařízení.** V aplikaci klepni na „Propojovací kód“ a opiš 6 číslic na novém zařízení (úvodní obrazovka, „Mám propojovací kód“). Kód platí 5 minut a jen jednou. Účet se přenese, staré zařízení se odhlásí.
+- Každý hráč má veřejnou stránku s historií zachycení, body a penalizacemi. Odkaz najdeš v aplikaci a můžeš ho sdílet.
+
+## Šťastné časy
+
+Celkem **143 minut denně**. Každá minuta spadá jen do jednoho vzoru, ten vyšší vyhrává.
+
+| Vzor | Body | Minut | Příklady |
+|---|---:|---:|---|
+| Samé stejné číslice | 100 | 3 | 00:00, 11:11, 22:22 |
+| Postupka | 80 | 5 | 01:23, 12:34, 23:45, 02:46, 13:57 |
+| Zrcadlo (palindrom) | 60 | 13 | 01:10, 10:01, 12:21, 23:32 |
+| Dva páry | 50 | 15 | 00:11, 11:22, 22:55 |
+| Hodiny = minuty | 40 | 21 | 01:01, 12:12, 23:23 |
+| Tři stejné číslice | 30 | 76 | 11:12, 22:02, 05:00 |
+| Celá hodina | 20 | 10 | 12:00, 15:00, 23:00 |
+
+<details>
+<summary>Úplný seznam všech 143 minut</summary>
+
+- **Samé stejné číslice (100 b.):** 00:00 11:11 22:22
+- **Postupka (80 b.):** 01:23 02:46 12:34 13:57 23:45
+- **Zrcadlo (60 b.):** 01:10 02:20 03:30 04:40 05:50 10:01 12:21 13:31 14:41 15:51 20:02 21:12 23:32
+- **Dva páry (50 b.):** 00:11 00:22 00:33 00:44 00:55 11:00 11:22 11:33 11:44 11:55 22:00 22:11 22:33 22:44 22:55
+- **Hodiny = minuty (40 b.):** 01:01 02:02 03:03 04:04 05:05 06:06 07:07 08:08 09:09 10:10 12:12 13:13 14:14 15:15 16:16 17:17 18:18 19:19 20:20 21:21 23:23
+- **Tři stejné číslice (30 b.):** 00:01 00:02 00:03 00:04 00:05 00:06 00:07 00:08 00:09 00:10 00:20 00:30 00:40 00:50 01:00 01:11 02:00 02:22 03:00 03:33 04:00 04:44 05:00 05:55 06:00 07:00 08:00 09:00 10:00 10:11 11:01 11:10 11:12 11:13 11:14 11:15 11:16 11:17 11:18 11:19 11:21 11:31 11:41 11:51 12:11 12:22 13:11 13:33 14:11 14:44 15:11 15:55 16:11 17:11 18:11 19:11 20:00 20:22 21:11 21:22 22:02 22:12 22:20 22:21 22:23 22:24 22:25 22:26 22:27 22:28 22:29 22:32 22:42 22:52 23:22 23:33
+- **Celá hodina (20 b.):** 12:00 13:00 14:00 15:00 16:00 17:00 18:00 19:00 21:00 23:00
+
+Některé celé hodiny patří do vyššího vzoru: 01:00 až 10:00 a 20:00 jsou „tři stejné číslice“ (30 b.), 00:00 je „samé stejné číslice“ a 11:00 s 22:00 jsou „dva páry“. Zbylých 10 celých hodin dostane 20 b.
+
+</details>
+
+**Příklad:** v 11:11 klepneš s bonusem za klid ×1,5 → 100 × 1,5 = **150 b.**
+
+## Pro vývojáře
+
+Monorepo: Go backend (`backend/`), Android aplikace v Kotlinu a Compose (`android/`), OpenAPI kontrakt (`api/openapi.yaml`) a nasazení v Dockeru (`deploy/`).
+
+- Specifikace a pravidla hry: [MAIN.md](MAIN.md)
+- Sestavení a spuštění aplikace: [android/README.md](android/README.md)
+- Backend lokálně:
+
+  ```bash
+  cd backend && docker build -t happytime-backend .
+  docker run --rm -p 8080:8080 -e PUBLIC_URL=http://localhost:8080 -v happytime-data:/data happytime-backend
+  ```
+
+  Konfigurace je z proměnných prostředí (`DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL`, volitelně `BACKGROUND_URL`, `BACKGROUND_INTERVAL`, `DISCORD_WEBHOOK_URL`), viz [MAIN.md](MAIN.md) a [deploy/](deploy/).
