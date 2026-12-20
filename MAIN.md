@@ -4,30 +4,29 @@ Stav: návrh k odsouhlasení · Verze: 0.1 · Navazuje na PLAN.md
 
 ## 1. Účel a rozsah
 
-Šťastný čas je hra, ve které hráč dostává tichou notifikaci v „šťastnou“ minutu (např. 11:11, 12:34, 22:22). Notifikace zmizí s koncem minuty. Pokud hráč v dané minutě zareaguje, získá body. Čím méně v okolí minuty používal telefon, tím víc bodů dostane.
+Šťastný čas je hra o všímavosti. Některé minuty dne mají zajímavé číslice (11:11, 12:34, 20:22, 15:00…; za den jich je 143). Aplikace hráče **neupozorňuje**: musí si šťastného času sám všimnout a v tu chvíli klepnout na tlačítko v aplikaci. Server z vlastních hodin zjistí, jaká je u hráče minuta, a pokud je šťastná, připíše body podle vzácnosti vzoru číslic.
 
 MVP je tenká kostra přes všechny vrstvy:
 
 | Vrstva | Obsah |
 |---|---|
-| Android app (Kotlin) | Registrace, synchronizace času, plánování alarmů, notifikace s timeoutem, odeslání zachycení. |
+| Android app (Kotlin) | Registrace, synchronizace časové zóny, tlačítko „Chytit“ a zobrazení výsledku. Žádné notifikace ani alarmy. |
 | Backend (Go) | Registrace, serverový čas, validace zachycení, skóre, leaderboard. |
 | Web | Veřejný žebříček a sdílitelná stránka hráče s OG tagy. |
 | Hosting | Docker Compose, hotová image z Docker Hubu; TLS řeší panel/proxy před kontejnerem. |
 
 ### Mimo rozsah MVP
 - Generovaný OG obrázek se skóre (zatím statický).
-- iOS, push notifikace přes FCM (používají se lokální alarmy).
+- iOS a jakékoli notifikace (šťastného času si hráč musí všimnout sám).
 - Účty s e-mailem/heslem, sociální přihlášení.
 - Přátelé, skupiny, chat, moderace přezdívek (kromě základní validace).
 - Automatický deploy, Litestream, horizontální škálování.
 
 ## 2. Slovník
 
-- **Šťastná minuta** – minuta lokálního času hráče ve tvaru HH:MM, kterou definuje server (např. `11:11`).
-- **Zachycení (catch)** – hráčova reakce na notifikaci v okně šťastné minuty, přijatá serverem.
+- **Šťastná minuta** – minuta lokálního času hráče ve tvaru HH:MM, jejíž číslice splňují některý ze vzorů v sekci 8 (např. `11:11`). Server je odvozuje pravidly, klient seznam nezná.
+- **Zachycení (catch)** – hráčovo klepnutí na tlačítko v aplikaci v šťastné minutě, přijaté serverem.
 - **Okno minuty** – interval `[HH:MM:00, HH:MM:59]` v časové zóně hráče plus tolerance na latenci.
-- **Usage** – agregovaný počet minut používání telefonu (bez detailů o aplikacích).
 - **shareId** – náhodný veřejný identifikátor hráče pro URL, nezávislý na interním ID.
 
 ## 3. Klíčová rozhodnutí
@@ -76,15 +75,16 @@ happytime/
 | B-1 | `POST /v1/players` vytvoří anonymního hráče, vrátí `playerId`, `token`, `shareId`. Opakovaná registrace se stejným `deviceHash` vrací chybu 409 (token se znovu nevydává). |
 | B-2 | Token je náhodný (min. 256 bitů), v DB je pouze jeho hash. Autentizace hlavičkou `Authorization: Bearer <token>`. |
 | B-3 | `GET /v1/time` vrací serverový UTC čas v ms. Nevyžaduje autentizaci. |
-| B-4 | `GET /v1/lucky-minutes` vrací seznam šťastných minut definovaný serverem (včetně případných vah/vzorů). |
-| B-5 | `POST /v1/catches` přijme zachycení, ověří časové okno podle serverového času a uloží zachycení se spočteným skóre. |
+| B-4 | Šťastné minuty server odvozuje pravidly z číslic času (sekce 8); seznam se klientům neprozrazuje. |
+| B-5 | `POST /v1/catches` (bez těla) určí podle serverového času a zóny hráče aktuální minutu; je-li šťastná, uloží zachycení se skóre podle vzoru, jinak vrátí 422 `not_lucky_minute`. |
 | B-6 | Zachycení je unikátní na `(player_id, local_date, lucky_minute)`; duplicitu odmítne s 409. |
-| B-7 | Čas klienta se při validaci nepoužívá, rozhoduje pouze `received_at` na serveru. |
-| B-8 | `POST /v1/catches` má in-memory rate limit per token (výchozí 10 požadavků/min), při překročení 429. |
+| B-7 | Čas klienta se nepoužívá, o minutě rozhoduje pouze serverový čas přijetí. Do tolerance 5 s po skončení minuty se bere v úvahu i předchozí minuta; vyhrává ta s vyšším skóre. |
+| B-8 | `POST /v1/catches` má in-memory rate limit per token (výchozí 10 požadavků/min), při překročení 429 `rate_limited`. Navíc trest za chybná klepnutí (B-13). |
 | B-9 | `GET /v1/leaderboard` vrací JSON žebříček (stránkování, období `all`/`week`/`day`). |
 | B-10 | `GET /healthz` vrací 200, pokud běží proces a odpovídá DB. |
 | B-11 | Konfigurace pouze z ENV: `DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL`. |
 | B-12 | Graceful shutdown na SIGTERM/SIGINT, strukturované logy (`log/slog`). |
+| B-13 | Klepnutí mimo šťastnou minutu je chyba (422 `not_lucky_minute`). Tři chyby za lokální den jsou zdarma, každá další stojí 5 bodů a spustí cooldown 1, 2, 4 … nejvýše 60 min; během cooldownu server odmítne každé klepnutí s 429 `cooldown` a `retryAfterSec`. Počítadlo i cooldown se nulují o půlnoci v zóně hráče; duplicita (409) chyba není. |
 
 ### 5.2 Web
 
@@ -100,14 +100,10 @@ happytime/
 | ID | Požadavek |
 |---|---|
 | A-1 | Při prvním spuštění registrace (přezdívka, hash device ID, časová zóna); token a `shareId` se uloží lokálně. |
-| A-2 | Při startu a po návratu do popředí se načte `/v1/time` a spočítá offset vůči lokálním hodinám. |
-| A-3 | Alarmy se plánují přes `AlarmManager.setExactAndAllowWhileIdle` podle šťastných minut a offsetu. |
-| A-4 | Receiver zobrazí tichou notifikaci s `setTimeoutAfter` do konce minuty; po vypršení zmizí. |
-| A-5 | Klepnutí na notifikaci odešle zachycení na server a zobrazí výsledné skóre nebo důvod zamítnutí. |
-| A-6 | Alarmy se přeplánují po `BOOT_COMPLETED`, `TIME_SET`, `TIMEZONE_CHANGED`. |
-| A-7 | Onboarding obrazovka vysvětlí a vyžádá oprávnění: `POST_NOTIFICATIONS` (13+), `SCHEDULE_EXACT_ALARM`/`USE_EXACT_ALARM` (12+), `PACKAGE_USAGE_STATS` (deep link do nastavení). |
-| A-8 | Bez povolení `PACKAGE_USAGE_STATS` je hra použitelná, ale usage se neodesílá a skóre se počítá bez bonusu za nízké používání (viz 8). |
-| A-9 | Odesílá se pouze agregát usage (minuty), nikdy seznam aplikací. |
+| A-2 | Hlavní obrazovka má tlačítko „Chytit!“; klepnutí zavolá `POST /v1/catches` a zobrazí minutu, vzor a body, nebo důvod zamítnutí (`not_lucky_minute`, `already_caught`, `rate_limited`, `cooldown`). |
+| A-5 | Po chybě s cooldownem je tlačítko neaktivní a ukazuje odpočet; zpráva uvádí penalizaci a kolik chyb zdarma zbývá. |
+| A-3 | Aplikace nezobrazuje seznam šťastných minut ani vlastní hodiny a neposílá notifikace; nepotřebuje žádná zvláštní oprávnění (jen `INTERNET`). |
+| A-4 | Po návratu do popředí aplikace oznámí serveru aktuální IANA zónu zařízení (`PUT /v1/players/me/timezone`, nejvýše jednou za 24 h). |
 
 Parametry: minSdk 26, Compose, Retrofit klient generovaný `openapi-generator`.
 
@@ -121,7 +117,6 @@ Zdroj pravdy: `api/openapi.yaml`. Přehled:
 | POST | `/v1/players` | ne | Registrace. |
 | PUT | `/v1/players/me/timezone` | ano | Oznámení IANA zóny (1 změna / 24 h). |
 | GET | `/v1/time` | ne | Serverový čas (UTC ms). |
-| GET | `/v1/lucky-minutes` | ano | Šťastné minuty. |
 | POST | `/v1/catches` | ano | Zachycení → skóre. |
 | GET | `/v1/leaderboard` | ano | JSON žebříček. |
 | GET | `/` | ne | HTML žebříček. |
@@ -135,18 +130,26 @@ Všechny chyby `application/json`: `{ "code": "<strojový_kód>", "message": "<l
 | 400 | `invalid_request` | Chybná struktura/hodnoty. |
 | 401 | `unauthorized` | Chybějící/neplatný token. |
 | 409 | `already_caught` / `device_registered` | Duplicitní zachycení / registrace. |
-| 422 | `outside_window` | Zachycení mimo okno minuty. |
-| 429 | `rate_limited` | Překročen limit. |
+| 422 | `not_lucky_minute` | Aktuální minuta hráče není šťastná (chyba; těla navíc `penalty`, `retryAfterSec`, `freeMissesLeft`). |
+| 429 | `cooldown` / `rate_limited` | Cooldown po chybných klepnutích / překročen limit (těla navíc `retryAfterSec`). |
 
 ### Náčrt `POST /v1/catches`
 
-Požadavek:
-```json
-{ "luckyMinute": "11:11", "usageMinutes": 12 }
-```
+Požadavek: bez těla (minutu určuje server).
+
 Odpověď 201:
 ```json
-{ "score": 140, "luckyMinute": "11:11", "localDate": "2026-12-19", "receivedAt": 1766142660123 }
+{ "score": 100, "luckyMinute": "11:11", "pattern": "repeating", "localDate": "2026-12-19", "receivedAtMs": 1766142660123 }
+```
+
+Odpověď 422 (mimo šťastnou minutu, 4. chyba dne):
+```json
+{ "code": "not_lucky_minute", "message": "not a lucky minute", "penalty": 5, "retryAfterSec": 60, "freeMissesLeft": 0 }
+```
+
+Odpověď 429 (během cooldownu):
+```json
+{ "code": "cooldown", "message": "cooldown after missed taps", "retryAfterSec": 40 }
 ```
 `localDate` a okno minuty server odvozuje z `receivedAt` a zóny hráče (`tz_name`, jinak `tz_offset`).
 
@@ -171,12 +174,22 @@ CREATE TABLE catches (
     lucky_minute  TEXT    NOT NULL,        -- "11:11"
     local_date    TEXT    NOT NULL,        -- YYYY-MM-DD v čase hráče
     received_at   INTEGER NOT NULL,        -- serverový UTC čas přijetí (ms)
-    usage_minutes INTEGER,                 -- agregát, NULL = hráč nepovolil usage
+    usage_minutes INTEGER,                 -- nepoužívá se (zůstalo z dřívější verze se bonusem za usage)
     score         INTEGER NOT NULL,
     UNIQUE (player_id, local_date, lucky_minute)
 );
 
 CREATE INDEX catches_received_at ON catches (received_at);
+
+-- chybná klepnutí (mimo šťastnou minutu); penalty = 0 u chyb zdarma
+CREATE TABLE misses (
+    id           INTEGER PRIMARY KEY,
+    player_id    INTEGER NOT NULL REFERENCES players(id),
+    local_date   TEXT    NOT NULL,
+    received_at  INTEGER NOT NULL,
+    penalty      INTEGER NOT NULL,
+    locked_until INTEGER NOT NULL        -- konec cooldownu (unix ms)
+);
 ```
 
 PRAGMA: `journal_mode=WAL`, `busy_timeout=5000`, `foreign_keys=ON`.
@@ -185,38 +198,47 @@ Poznámky:
 - `tz_name` je IANA zóna hráče (NULL = zóna ještě neoznámena); okno minuty se počítá v ní, takže letní čas řeší server. `tz_offset` je záloha pro hráče bez `tz_name`. `tz_changed_at` (unix ms) slouží k limitu jedné změny zóny za 24 h (viz otázka 8).
 - Migrace jsou součástí binárky a spouští se při startu.
 
-## 8. Skóre (`game.Score`)
+## 8. Šťastné minuty a skóre (`internal/game`)
 
-Čistá funkce `Score(pattern string, usage int) int`, bez závislosti na HTTP a DB, pokrytá table-driven testy.
+Šťastné minuty se neukládají jako seznam. Funkce `game.Classify("HH:MM")` je odvodí z číslic a vrátí vzor; `game.Score(pattern)` vrátí body. Minuta, která splňuje víc pravidel, dostane vzor s nejvyšším skóre (pořadí v tabulce). Bez závislosti na HTTP a DB, pokryto table-driven testy.
 
-Pravidla jsou **předmětem otevřené otázky 1**. Návrh k odsouhlasení:
+| Vzor (`pattern`) | Pravidlo | Příklady | Počet za den | Body |
+|---|---|---|---|---|
+| `repeating` | všechny číslice stejné | 00:00, 11:11, 22:22 | 3 | 100 |
+| `sequence` | postupka s krokem ±1 nebo ±2 | 12:34, 23:45, 13:57 | 5 | 80 |
+| `palindrome` | abba | 12:21, 21:12 | 13 | 60 |
+| `pairs` | aabb | 11:22, 22:55, 11:00 | 15 | 50 |
+| `twin` | hodiny = minuty | 13:13, 07:07 | 21 | 40 |
+| `triple` | tři stejné číslice | 20:22, 11:10 | 76 | 30 |
+| `round` | celá hodina | 15:00, 12:00 | 10 | 20 |
 
-```
-Score = base(pattern) × usageMultiplier(usage)
+Celkem **143 šťastných minut denně**, včetně noci (nikdo nenotifikuje, takže spáč nic neztrácí). Každou minutu lze zachytit nejvýše jednou za den. Žebříček je součet skóre za zvolené období. Body jsou celá čísla a nezávisí na používání telefonu.
 
-base:   22:22, 11:11, 00:00 ...... 100   (opakující se číslice)
-        12:34, 23:45 ............. 70    (postupka)
-        ostatní vzory ............ 40
+### Trest za chybné klepnutí (`game.MissCost`)
 
-usageMultiplier(usage minut za okno):
-        0–5   → 2.0
-        6–15  → 1.5
-        16–30 → 1.0
-        > 30  → 0.5
-        neznámé (bez oprávnění) → 1.0
-```
+Klepnutí v minutě, která není šťastná, je chyba. Počítá se za lokální den hráče:
 
-Požadavky: deterministické, bez zaokrouhlovacích chyb (celočíselné výsledky), `usage < 0` odmítnout, žebříček je součet skóre za zvolené období.
+| Chyba dne | Penalizace | Cooldown |
+|---|---|---|
+| 1.–3. | 0 | žádný (zdarma) |
+| 4. | −5 b. | 1 min |
+| 5. | −5 b. | 2 min |
+| 6. | −5 b. | 4 min |
+| 7.–9. | −5 b. | 8, 16, 32 min |
+| 10. a další | −5 b. | 60 min |
+
+Během cooldownu server odmítne každé klepnutí, i v šťastné minutě (429 `cooldown`), takže hráč o ni přijde. Počítadlo a cooldown se nulují o půlnoci v zóně hráče. Penalizace se odečítají od součtu bodů v žebříčku za stejné období (výsledek nejméně 0); do žebříčku se hráč dostane až po prvním zachycení. Duplicitní zachycení (409) chyba není.
 
 ## 9. Anti-cheat a bezpečnost
 
 - Zachycení je platné jen tehdy, když serverové `received_at` spadá do okna minuty v časové zóně hráče + tolerance +5 s. Čas klienta se ignoruje.
-- Usage je nedůvěryhodná klientská hodnota; server ji pouze omezí na rozumný rozsah (0 až délka okna). Plná verifikace není součástí MVP (známé omezení).
+- Klient neposílá žádné údaje o minutě ani o používání telefonu, takže je nelze zfalšovat.
+- Automatizace: rate limit 10 požadavků/min chrání jen API před zahlcením. Mačkání tlačítka naslepo a hádání šťastných minut brzdí trest za chybná klepnutí (cooldown a penalizace, B-13). **Neřeší** skript, který zná pravidla (sekce 8) a volá API jen v šťastných minutách: ten žádnou chybu neudělá. Proti tomu by pomohlo ověření, že volá skutečná aplikace na skutečném zařízení (Play Integrity); mimo rozsah MVP.
 - Token a device ID se v DB ukládají jen jako hash; `shareId` je náhodný a odděluje veřejnou identitu od interního ID.
 - Rate limiting per token na `POST /v1/catches`.
 - Přezdívka: 2–24 znaků, escapování při renderu, základní filtr řídicích znaků.
 - Veřejně se zobrazuje pouze přezdívka, skóre a datum zachycení.
-- Soukromí (GDPR): neukládá se e-mail, jméno ani seznam aplikací; usage je pouze agregát minut. Je třeba doplnit stránku se zásadami zpracování dat (před veřejným vydáním).
+- Soukromí (GDPR): neukládá se e-mail, jméno ani seznam aplikací; aplikace nečte používání telefonu. Je třeba doplnit stránku se zásadami zpracování dat (před veřejným vydáním).
 
 ## 10. Nefunkční požadavky
 
@@ -265,30 +287,30 @@ Každý krok končí odsouhlasením a navrženou commit message.
 | 5 | Leaderboard | `GET /v1/leaderboard` + HTML stránky s OG tagy. |
 | 6 | Deploy | Dockerfile, compose, běžící instance s TLS. |
 | 7 | CI | Workflow `api` + `backend` + `android` zelený (lint, testy, debug build). Push image zatím mimo CI. |
-| 8 | Android skeleton | Registrace, time offset, alarm, notifikace s timeoutem, onboarding oprávnění, odeslání catche proti reálnému API. |
+| 8 | Android skeleton | Registrace, synchronizace zóny, tlačítko „Chytit“, odeslání catche proti reálnému API. (Původní verze s alarmy a notifikacemi byla nahrazena.) |
 
 Android je až po funkčním backendu záměrně: aplikace se testuje proti reálnému API místo mocků.
 
 ## 14. Akceptační kritéria MVP
 
 1. Nová instalace se zaregistruje a dostane `shareId`.
-2. V nastavené šťastné minutě přijde tichá notifikace, která po skončení minuty sama zmizí.
-3. Klepnutí v okně minuty vytvoří zachycení se skóre; klepnutí po okně server zamítne (`outside_window`) i při posunutých hodinách telefonu.
+2. Aplikace nepošle žádnou notifikaci.
+3. Klepnutí na „Chytit“ v šťastné minutě vytvoří zachycení se skóre podle vzoru; klepnutí v jiné minutě server zamítne (`not_lucky_minute`) i při posunutých hodinách telefonu.
 4. Druhé zachycení stejné minuty ve stejný den je odmítnuto.
 5. Hráč se objeví v `GET /v1/leaderboard` i na webovém žebříčku.
 6. URL `/p/{shareId}` vložená do sociální sítě zobrazí náhled z OG tagů.
-7. Po rebootu a změně časové zóny se alarmy přeplánují.
+7. Po změně časové zóny a návratu do aplikace server počítá minutu v nové zóně (nejvýše jedna změna za 24 h).
 8. Backend běží za TLS na cílovém serveru a přežije restart kontejneru bez ztráty dat.
 
 ## 15. Otevřené otázky
 
 | # | Otázka | Návrh / dopad |
 |---|---|---|
-| 1 | Pravidla bodování: vzory číslic a váha usage. | **Rozhodnuto**: návrh z 8, implementováno v `internal/game`. |
+| 1 | Pravidla bodování: vzory číslic. | **Rozhodnuto**: sedm vzorů podle vzácnosti, sekce 8, implementováno v `internal/game`. Bonus za nízké používání telefonu zrušen. |
 | 2 | Cílový server: Oracle Always Free (ARM) nebo Debian VPS. | Multi-arch image, neblokuje. |
 | 3 | Doména pro API a web. | Nutná pro TLS a OG URL; blokuje krok 6. |
 | 4 | Šťastná minuta v lokálním čase hráče, nebo globálně v jedné zóně. | **Rozhodnuto**: lokální čas, pevný `tz_offset` z registrace. Změnu zóny řeší otázka 8. |
-| 5 | Okno měření usage: den, nebo posledních N hodin před minutou. | **Rozhodnuto**: posledních 60 min; server `usageMinutes` omezí na 60. |
+| 5 | Okno měření usage. | **Zrušeno**: usage se už nepoužívá. |
 | 6 | Obnova účtu při přeinstalaci (device hash vs. nový hráč). | Návrh pro MVP: nový hráč, bez obnovy. |
-| 7 | Frekvence šťastných minut za den a jejich seznam. | **Rozhodnuto**: pevný seznam 7 minut (00:00, 11:11, 22:22, 12:34, 23:45, 13:31, 21:12) v `internal/game`; rate limit 10/min. Seznam lze upravit na jednom místě. |
-| 8 | Změna `tz_offset` po registraci (letní čas, cestování). | **Rozhodnuto a implementováno**: server ukládá IANA zónu hráče (`players.tz_name`) a okno minuty počítá v ní, takže letní čas řeší sám. Klient zónu posílá při registraci (`timeZone`) a při změně přes `PUT /v1/players/me/timezone`; jiná zóna je povolena nejvýše jednou za 24 h (jinak 429 `rate_limited`), stejná zóna je no-op. Starší hráči bez zóny dál používají pevný `tz_offset`, dokud aplikace zónu neoznámí. Android plánuje alarmy v zóně, kterou zná server, takže sedí s jeho oknem. Binárka obsahuje `time/tzdata` (distroless image nemá data zón). |
+| 7 | Frekvence šťastných minut za den a jejich seznam. | **Rozhodnuto**: 143 minut denně odvozených pravidly (sekce 8), bez notifikací; rate limit 10/min. Pravidla a body se mění na jednom místě v `internal/game`. |
+| 8 | Změna `tz_offset` po registraci (letní čas, cestování). | **Rozhodnuto a implementováno**: server ukládá IANA zónu hráče (`players.tz_name`) a okno minuty počítá v ní, takže letní čas řeší sám. Klient zónu posílá při registraci (`timeZone`) a při změně přes `PUT /v1/players/me/timezone`; jiná zóna je povolena nejvýše jednou za 24 h (jinak 429 `rate_limited`), stejná zóna je no-op. Starší hráči bez zóny dál používají pevný `tz_offset`, dokud aplikace zónu neoznámí. Android zónu posílá při návratu do popředí. Binárka obsahuje `time/tzdata` (distroless image nemá data zón). |
