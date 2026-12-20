@@ -30,6 +30,8 @@ type config struct {
 	// Pozadí webu: BACKGROUND_URL=off ho vypne.
 	// Discord webhook pro oznámení o zachycení; prázdný = nic se neposílá.
 	DiscordWebhookURL string
+	// Klíč Giphy API pro GIFy v oznámeních; prázdný = jen záložní GIFy.
+	GiphyAPIKey string
 
 	BackgroundURL      string
 	BackgroundInterval time.Duration
@@ -42,6 +44,7 @@ func loadConfig() config {
 		PublicURL:  env("PUBLIC_URL", "http://localhost:8080"),
 
 		DiscordWebhookURL: strings.TrimSpace(os.Getenv("DISCORD_WEBHOOK_URL")),
+		GiphyAPIKey:       strings.TrimSpace(os.Getenv("GIPHY_API_KEY")),
 
 		BackgroundURL:      env("BACKGROUND_URL", backdrop.DefaultURL),
 		BackgroundInterval: envDuration("BACKGROUND_INTERVAL", time.Hour),
@@ -96,10 +99,10 @@ func run(log *slog.Logger) error {
 		if err := notify.ValidateWebhookURL(cfg.DiscordWebhookURL); err != nil {
 			log.Error("DISCORD_WEBHOOK_URL invalid, notifications disabled", "err", err)
 		} else {
-			dc := notify.NewDiscord(cfg.DiscordWebhookURL, log)
+			dc := notify.NewDiscord(cfg.DiscordWebhookURL, log).WithGIFs(notify.NewGiphy(cfg.GiphyAPIKey, log))
 			go dc.Run(ctx)
 			api.WithNotifier(dc)
-			log.Info("discord notifications enabled")
+			log.Info("discord notifications enabled", "giphy_search", cfg.GiphyAPIKey != "")
 		}
 	}
 

@@ -87,4 +87,4 @@ Monorepo: Go backend (`backend/`), Android aplikace v Kotlinu a Compose (`androi
   docker run --rm -p 8080:8080 -e PUBLIC_URL=http://localhost:8080 -v happytime-data:/data happytime-backend
   ```
 
-  Konfigurace je z proměnných prostředí (`DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL`, volitelně `BACKGROUND_URL`, `BACKGROUND_INTERVAL`, `DISCORD_WEBHOOK_URL`), viz [MAIN.md](MAIN.md) a [deploy/](deploy/).
+  Konfigurace je z proměnných prostředí (`DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL`, volitelně `BACKGROUND_URL`, `BACKGROUND_INTERVAL`, `DISCORD_WEBHOOK_URL`, `GIPHY_API_KEY`), viz [MAIN.md](MAIN.md) a [deploy/](deploy/).

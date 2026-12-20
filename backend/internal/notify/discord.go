@@ -28,6 +28,8 @@ type Catch struct {
 	Bonuses      []string // označení vrstev, např. „sekunda ×3“, „den ×2“
 	Score        int
 	PageURL      string // veřejná stránka hráče
+	Pattern      string // klíč vzoru („repeating“, „personal“ …), podle něj se vybírá GIF
+	GIFURL       string // doplní odesílač; prázdné = zpráva bez GIFu
 }
 
 // Discord odesílá zprávy na webhook na pozadí; zachycení kvůli němu nikdy nečeká.
@@ -36,6 +38,13 @@ type Discord struct {
 	client  *http.Client
 	log     *slog.Logger
 	queue   chan Catch
+	gifs    GIFFinder
+}
+
+// WithGIFs zapne GIFy ve zprávách; bez toho odcházejí jen texty.
+func (d *Discord) WithGIFs(f GIFFinder) *Discord {
+	d.gifs = f
+	return d
 }
 
 // NewDiscord vytvoří odesílač. Adresa webhooku je tajemství: nikdy se nelogují.
@@ -80,6 +89,9 @@ func (d *Discord) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case c := <-d.queue:
+			if d.gifs != nil {
+				c.GIFURL = d.gifs.Find(ctx, c.Pattern)
+			}
 			if err := d.post(ctx, c); err != nil {
 				d.log.Warn("discord notification failed", "err", err)
 			}
@@ -88,12 +100,19 @@ func (d *Discord) Run(ctx context.Context) {
 }
 
 func (d *Discord) post(ctx context.Context, c Catch) error {
-	body, err := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"username": "Happytime",
 		"content":  Message(c),
 		// Přezdívka je od hráče: žádné @everyone ani zmínky rolí.
 		"allowed_mentions": map[string]any{"parse": []string{}},
-	})
+	}
+	if c.GIFURL != "" {
+		payload["embeds"] = []map[string]any{{
+			"image":  map[string]string{"url": c.GIFURL},
+			"footer": map[string]string{"text": GIPHYAttribution},
+		}}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}

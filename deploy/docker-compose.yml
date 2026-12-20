@@ -11,6 +11,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:?nastavte PUBLIC_URL v .env, např. https://api.example.cz}
       # Volitelné: oznámení o zachycení na Discord; prázdné = nic se neposílá.
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
     # Jediný publikovaný port => panel na něj napojí doménu.
     # Číslo na hostu přidělí panel sám a naváže ho jen na localhost.
     ports:

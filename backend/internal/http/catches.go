@@ -126,6 +126,7 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 			Bonuses:      best.bonuses(),
 			Score:        best.total,
 			PageURL:      strings.TrimRight(s.publicURL, "/") + "/p/" + url.PathEscape(player.ShareID),
+			Pattern:      string(best.pattern),
 		})
 	}
 
