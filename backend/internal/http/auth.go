@@ -51,6 +51,11 @@ func (s *Server) authMiddleware(next nethttp.Handler) nethttp.Handler {
 			writeError(w, nethttp.StatusInternalServerError, api.Unavailable, "internal error")
 			return
 		}
+		// Zablokovaný hráč smí jen smazat vlastní účet (právo na výmaz).
+		if p.Banned(s.clock.Now().UnixMilli()) && !(r.Method == nethttp.MethodDelete && r.URL.Path == "/v1/players/me") {
+			writeError(w, nethttp.StatusForbidden, api.AccountBanned, "account is banned")
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, p)))
 	})
 }

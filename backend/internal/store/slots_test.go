@@ -171,7 +171,7 @@ func TestDeletePlayerRemovesEverything(t *testing.T) {
 			t.Errorf("%s: druhému hráči zmizela data (%d, %v)", table, n, err)
 		}
 	}
-	if _, err := s.PlayerSummaryByShareID(ctx, "sharea"); err != ErrNotFound {
+	if _, err := s.PlayerSummaryByShareID(ctx, "sharea", 1); err != ErrNotFound {
 		t.Fatalf("stránka smazaného hráče: %v", err)
 	}
 	if err := s.DeletePlayer(ctx, a); err != nil {
@@ -223,7 +223,7 @@ func TestMigration00006KeepsOldRows(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT exact_second FROM catches WHERE player_id = 1`).Scan(&exact); err != nil || exact.Valid {
 		t.Fatalf("exact_second starého řádku má být NULL: %v %v", exact, err)
 	}
-	ps, err := s.PlayerSummaryByShareID(ctx, "share1234")
+	ps, err := s.PlayerSummaryByShareID(ctx, "share1234", 1)
 	if err != nil || ps.TotalScore != 195 || ps.Catches != 1 {
 		t.Fatalf("souhrn: %+v %v", ps, err)
 	}

@@ -46,7 +46,7 @@ func (s *Server) GetLeaderboard(ctx context.Context, req api.GetLeaderboardReque
 		return badLeaderboard("offset must not be negative"), nil
 	}
 
-	rows, err := s.store.Leaderboard(ctx, since, limit, offset)
+	rows, err := s.store.Leaderboard(ctx, since, s.clock.Now().UnixMilli(), limit, offset)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,581 @@
+openapi: 3.0.3
+info:
+  title: Šťastný čas – admin API
+  version: 0.1.0
+  description: |
+    Správa hry (SPEC-admin.md). Poslouchá na vlastním portu (`ADMIN_ADDR`), který se nepublikuje;
+    ovládá se CLI `htadmin`. Všechny cesty vyžadují `Authorization: Bearer <token správce>`:
+    role `read` smí `GET`, role `write` i změny.
+
+    Každý `POST`/`DELETE` vyžaduje `reason` (3–300 znaků), jinak 400 `invalid_request`.
+    Změna a její záznam v auditu se zapisují v jedné transakci.
+servers:
+  - url: http://127.0.0.1:8081
+    description: Loopback serveru (docker exec nebo SSH tunel).
+security:
+  - bearerAuth: []
+tags:
+  - name: players
+    description: Hráči.
+  - name: catches
+    description: Zachycení.
+  - name: ip
+    description: Blokace IP adres.
+  - name: audit
+    description: Audit zásahů.
+
+paths:
+  /admin/v1/players:
+    get:
+      tags: [players]
+      operationId: searchPlayers
+      summary: Hledání hráčů
+      description: Podle přezdívky (obsahuje, bez ohledu na velikost písmen ASCII), čísla hráče nebo `shareId`. Bez `q` vrací všechny.
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 100}
+        - name: banned
+          in: query
+          description: Jen efektivně zablokovaní.
+          schema: {type: boolean}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: Nalezení hráči
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerList"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/players/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PlayerId"
+    get:
+      tags: [players]
+      operationId: getPlayer
+      summary: Detail hráče
+      responses:
+        "200":
+          description: Detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerDetail"
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [players]
+      operationId: deletePlayer
+      summary: Úplné smazání účtu
+      description: Smaže hráče a všechna jeho data jako `DELETE /v1/players/me`; audit zůstává. Nevratné.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteRequest"
+      responses:
+        "204": {description: "Smazáno"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/players/{id}/ban:
+    parameters:
+      - $ref: "#/components/parameters/PlayerId"
+    post:
+      tags: [players]
+      operationId: banPlayer
+      summary: Zablokování účtu
+      description: Už zablokovaný hráč dává 409 `conflict` bez záznamu v auditu. Vypršelý ban lze nahradit novým.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BanRequest"
+      responses:
+        "200":
+          description: Hráč po zablokování
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerDetail"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [players]
+      operationId: unbanPlayer
+      summary: Odblokování účtu
+      description: Nezablokovaný hráč dává 409 `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200":
+          description: Hráč po odblokování
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerDetail"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/players/{id}/rename:
+    parameters:
+      - $ref: "#/components/parameters/PlayerId"
+    post:
+      tags: [players]
+      operationId: renamePlayer
+      summary: Přejmenování hráče
+      description: Bez `nickname` se přidělí neutrální `Hráč-<4 znaky shareId>`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameRequest"
+      responses:
+        "200":
+          description: Hráč po přejmenování
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerDetail"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/players/{id}/void-catches:
+    parameters:
+      - $ref: "#/components/parameters/PlayerId"
+    post:
+      tags: [catches]
+      operationId: voidPlayerCatches
+      summary: Zneplatnění zachycení hráče
+      description: Zneplatní všechna dosud platná zachycení hráče (od lokálního data `since`). Žádné platné = 409 `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoidPlayerCatchesRequest"
+      responses:
+        "200":
+          description: Počet zneplatněných zachycení
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoidResult"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/catches/{id}/void:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    post:
+      tags: [catches]
+      operationId: voidCatch
+      summary: Zneplatnění jednoho zachycení
+      description: Zneplatněné zachycení se nepočítá do bodů ani žebříčku; minuta zůstává pro hráče ten den obsazená. Už zneplatněné = 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200":
+          description: Zneplatněno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoidResult"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/ip-blocks:
+    get:
+      tags: [ip]
+      operationId: listIPBlocks
+      summary: Aktivní blokace IP
+      responses:
+        "200":
+          description: Blokace, které neprošly datem vypršení
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPBlockList"
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+    post:
+      tags: [ip]
+      operationId: addIPBlock
+      summary: Blokace adresy nebo rozsahu
+      description: |
+        `cidr` je adresa (bere se jako /32, /128) nebo rozsah. Příliš široký rozsah (IPv4 `/8` a širší,
+        IPv6 `/32` a širší) je 400. Stejný aktivní rozsah dvakrát je 409. Platí hned (seznam v paměti
+        serveru se po změně obnoví).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IPBlockRequest"
+      responses:
+        "201":
+          description: Blokace vytvořena
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPBlock"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/ip-blocks/check:
+    get:
+      tags: [ip]
+      operationId: checkIP
+      summary: Je adresa blokovaná
+      parameters:
+        - name: ip
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Výsledek kontroly
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IPCheck"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/ip-blocks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int64}
+    delete:
+      tags: [ip]
+      operationId: removeIPBlock
+      summary: Zrušení blokace IP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "204": {description: "Zrušeno"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+  /admin/v1/audit:
+    get:
+      tags: [audit]
+      operationId: listAudit
+      summary: Audit zásahů od nejnovějších
+      parameters:
+        - name: target
+          in: query
+          description: Například `player:42`, `catch:1001`, `ip:198.51.100.0/24`.
+          schema: {type: string}
+        - name: actor
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+      responses:
+        "200":
+          description: Záznamy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditList"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Token správce (`htadm_…`). Server zná jen jeho SHA-256.
+
+  parameters:
+    PlayerId:
+      name: id
+      in: path
+      required: true
+      schema: {type: integer, format: int64}
+
+  responses:
+    Error:
+      description: Chyba
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [invalid_request, unauthorized, forbidden, not_found, conflict, rate_limited, unavailable]
+        message:
+          type: string
+
+    ReasonRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: Důvod zásahu; jde do auditu.
+
+    BanRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 3, maxLength: 300}
+        until:
+          type: string
+          format: date-time
+          description: Konec banu; chybí = natrvalo. Musí být v budoucnosti.
+        blockDevice:
+          type: boolean
+          description: Zablokovat i otisk zařízení hráče (nepůjde se znovu registrovat ani propojit).
+
+    RenameRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 3, maxLength: 300}
+        nickname:
+          type: string
+          description: Nová přezdívka (2–24 tisknutelných znaků); chybí = neutrální jméno.
+
+    DeleteRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 3, maxLength: 300}
+        blockDevice: {type: boolean}
+
+    VoidPlayerCatchesRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 3, maxLength: 300}
+        since:
+          type: string
+          format: date
+          description: Jen zachycení s lokálním datem od tohoto dne (včetně).
+
+    IPBlockRequest:
+      type: object
+      required: [cidr, reason]
+      properties:
+        cidr: {type: string, example: "198.51.100.0/24"}
+        reason: {type: string, minLength: 3, maxLength: 300}
+        expiresInSec:
+          type: integer
+          minimum: 1
+          description: Za jak dlouho blokace vyprší; chybí = bez vypršení.
+
+    VoidResult:
+      type: object
+      required: [voided]
+      properties:
+        voided:
+          type: integer
+          description: Počet zneplatněných zachycení.
+
+    PlayerTotals:
+      type: object
+      required: [catches, voided, misses, score]
+      properties:
+        catches: {type: integer, description: "Platná zachycení."}
+        voided: {type: integer, description: "Zneplatněná zachycení."}
+        misses: {type: integer}
+        score: {type: integer, description: "Body bez zneplatněných zachycení, po odečtení penalizací."}
+
+    PlayerBrief:
+      type: object
+      required: [id, shareId, nickname, createdAt, banned, totals]
+      properties:
+        id: {type: integer, format: int64}
+        shareId: {type: string}
+        nickname: {type: string}
+        createdAt: {type: integer, format: int64, description: "Unix ms."}
+        banned: {type: boolean, description: "Efektivní ban v okamžiku dotazu."}
+        bannedAt: {type: integer, format: int64, nullable: true}
+        bannedUntil: {type: integer, format: int64, nullable: true}
+        totals:
+          $ref: "#/components/schemas/PlayerTotals"
+
+    PlayerList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlayerBrief"
+
+    CatchInfo:
+      type: object
+      required: [id, luckyMinute, localDate, kind, score, receivedAt]
+      properties:
+        id: {type: integer, format: int64}
+        luckyMinute: {type: string, description: "Minuta nebo osobní čas ve tvaru HH:MM."}
+        localDate: {type: string, format: date}
+        kind: {type: string, enum: [lucky, personal]}
+        score: {type: integer}
+        receivedAt: {type: integer, format: int64}
+        voidedAt: {type: integer, format: int64, nullable: true}
+        voidReason: {type: string, nullable: true}
+
+    MissInfo:
+      type: object
+      required: [receivedAt, localDate, penalty]
+      properties:
+        receivedAt: {type: integer, format: int64}
+        localDate: {type: string, format: date}
+        penalty: {type: integer}
+
+    SlotInfo:
+      type: object
+      required: [slot, time, sinceMs]
+      properties:
+        slot: {type: integer}
+        time: {type: string, description: "HH:MM:SS v čase hráče."}
+        sinceMs: {type: integer, format: int64}
+
+    PlayerDetail:
+      allOf:
+        - $ref: "#/components/schemas/PlayerBrief"
+        - type: object
+          required: [timeZone, deviceHashPrefix, recentCatches, recentMisses, slots, auditTrail]
+          properties:
+            timeZone: {type: string, description: "IANA zóna nebo prázdné."}
+            banReason: {type: string, nullable: true, description: "Jen pro správce."}
+            deviceHashPrefix: {type: string, description: "Prvních 8 znaků otisku; celý se nevrací."}
+            recentCatches:
+              type: array
+              items: {$ref: "#/components/schemas/CatchInfo"}
+            recentMisses:
+              type: array
+              items: {$ref: "#/components/schemas/MissInfo"}
+            slots:
+              type: array
+              items: {$ref: "#/components/schemas/SlotInfo"}
+            auditTrail:
+              type: array
+              items: {$ref: "#/components/schemas/AuditEntry"}
+
+    IPBlock:
+      type: object
+      required: [id, cidr, reason, createdAt, createdBy]
+      properties:
+        id: {type: integer, format: int64}
+        cidr: {type: string}
+        reason: {type: string}
+        createdAt: {type: integer, format: int64}
+        createdBy: {type: string}
+        expiresAt: {type: integer, format: int64, nullable: true}
+
+    IPBlockList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/IPBlock"}
+
+    IPCheck:
+      type: object
+      required: [ip, blocked]
+      properties:
+        ip: {type: string}
+        blocked: {type: boolean}
+        block:
+          $ref: "#/components/schemas/IPBlock"
+
+    AuditEntry:
+      type: object
+      required: [id, at, actor, action, target, reason]
+      properties:
+        id: {type: integer, format: int64}
+        at: {type: integer, format: int64}
+        actor: {type: string}
+        action:
+          type: string
+          description: player.ban, player.unban, player.delete, player.rename, catch.void, ip.block, ip.unblock, device.block
+        target: {type: string}
+        reason: {type: string}
+        detail:
+          type: object
+          additionalProperties: true
+          nullable: true
+
+    AuditList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/AuditEntry"}

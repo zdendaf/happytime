@@ -54,7 +54,9 @@ func (e CatchResultPattern) Valid() bool {
 
 // Defines values for ErrorCode.
 const (
+	AccountBanned    ErrorCode = "account_banned"
 	AlreadyCaught    ErrorCode = "already_caught"
+	Blocked          ErrorCode = "blocked"
 	Cooldown         ErrorCode = "cooldown"
 	DeviceRegistered ErrorCode = "device_registered"
 	InvalidCode      ErrorCode = "invalid_code"
@@ -69,7 +71,11 @@ const (
 // Valid indicates whether the value is a known member of the ErrorCode enum.
 func (e ErrorCode) Valid() bool {
 	switch e {
+	case AccountBanned:
+		return true
 	case AlreadyCaught:
+		return true
+	case Blocked:
 		return true
 	case Cooldown:
 		return true
@@ -230,14 +236,20 @@ type CreateCatchRequest struct {
 
 // Error defines model for Error.
 type Error struct {
-	// Code Strojově čitelný kód.
+	// Code Strojově čitelný kód. Kódy `account_banned` (účet zablokován správcem; všechny
+	// chráněné cesty kromě `DELETE /v1/players/me`) a `blocked` (adresa nebo zařízení
+	// zablokováno; vše kromě `/healthz` a `/privacy`) přicházejí vždy s HTTP 403 a klient
+	// je nemá opakovat.
 	Code ErrorCode `json:"code"`
 
 	// Message Lidsky čitelný popis.
 	Message string `json:"message"`
 }
 
-// ErrorCode Strojově čitelný kód.
+// ErrorCode Strojově čitelný kód. Kódy `account_banned` (účet zablokován správcem; všechny
+// chráněné cesty kromě `DELETE /v1/players/me`) a `blocked` (adresa nebo zařízení
+// zablokováno; vše kromě `/healthz` a `/privacy`) přicházejí vždy s HTTP 403 a klient
+// je nemá opakovat.
 type ErrorCode string
 
 // Health defines model for Health.
@@ -1275,6 +1287,20 @@ func (response CreateCatch401JSONResponse) VisitCreateCatchResponse(w http.Respo
 	return err
 }
 
+type CreateCatch403JSONResponse Error
+
+func (response CreateCatch403JSONResponse) VisitCreateCatchResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateCatch409JSONResponse Error
 
 func (response CreateCatch409JSONResponse) VisitCreateCatchResponse(w http.ResponseWriter) error {
@@ -1367,6 +1393,20 @@ func (response GetLeaderboard401JSONResponse) VisitGetLeaderboardResponse(w http
 	return err
 }
 
+type GetLeaderboard403JSONResponse Error
+
+func (response GetLeaderboard403JSONResponse) VisitGetLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetLuckyDaysRequestObject struct {
 	Params GetLuckyDaysParams
 }
@@ -1455,6 +1495,20 @@ func (response RegisterPlayer400JSONResponse) VisitRegisterPlayerResponse(w http
 	return err
 }
 
+type RegisterPlayer403JSONResponse Error
+
+func (response RegisterPlayer403JSONResponse) VisitRegisterPlayerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RegisterPlayer409JSONResponse Error
 
 func (response RegisterPlayer409JSONResponse) VisitRegisterPlayerResponse(w http.ResponseWriter) error {
@@ -1501,6 +1555,20 @@ func (response LinkDevice400JSONResponse) VisitLinkDeviceResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkDevice403JSONResponse Error
+
+func (response LinkDevice403JSONResponse) VisitLinkDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1562,6 +1630,20 @@ func (response DeletePlayer401JSONResponse) VisitDeletePlayerResponse(w http.Res
 	return err
 }
 
+type DeletePlayer403JSONResponse Error
+
+func (response DeletePlayer403JSONResponse) VisitDeletePlayerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeletePlayer429JSONResponse Error
 
 func (response DeletePlayer429JSONResponse) VisitDeletePlayerResponse(w http.ResponseWriter) error {
@@ -1607,6 +1689,20 @@ func (response CreateLinkCode401JSONResponse) VisitCreateLinkCodeResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLinkCode403JSONResponse Error
+
+func (response CreateLinkCode403JSONResponse) VisitCreateLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1660,6 +1756,20 @@ func (response GetPlayerSlots401JSONResponse) VisitGetPlayerSlotsResponse(w http
 	return err
 }
 
+type GetPlayerSlots403JSONResponse Error
+
+func (response GetPlayerSlots403JSONResponse) VisitGetPlayerSlotsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RerollSlotRequestObject struct {
 	Slot int `json:"slot"`
 }
@@ -1692,6 +1802,20 @@ func (response RerollSlot401JSONResponse) VisitRerollSlotResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RerollSlot403JSONResponse Error
+
+func (response RerollSlot403JSONResponse) VisitRerollSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1764,6 +1888,20 @@ func (response SetPlayerTimeZone401JSONResponse) VisitSetPlayerTimeZoneResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlayerTimeZone403JSONResponse Error
+
+func (response SetPlayerTimeZone403JSONResponse) VisitSetPlayerTimeZoneResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

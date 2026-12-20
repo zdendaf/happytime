@@ -54,6 +54,12 @@ func (s *Server) RegisterPlayer(ctx context.Context, req api.RegisterPlayerReque
 		}
 	}
 
+	if blocked, err := s.store.IsDeviceBlocked(ctx, b.DeviceHash); err != nil {
+		return nil, err
+	} else if blocked {
+		return api.RegisterPlayer403JSONResponse{Code: api.Blocked, Message: "this device is blocked"}, nil
+	}
+
 	token, err := randomString(32) // 256 bitů
 	if err != nil {
 		return nil, err

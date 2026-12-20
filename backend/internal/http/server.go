@@ -28,6 +28,7 @@ type Server struct {
 	linkFails       *failLimiter    // neplatné kódy (per IP a globálně)
 	backdrop        nethttp.Handler // pozadí webu (/bg.jpg); nil = web bez fotky
 	notifier        CatchNotifier   // oznámení o zachycení (Discord); nil = nic se neposílá
+	blocks          blocklist       // blokace IP (SPEC-admin.md §4.2)
 }
 
 // CatchNotifier přijímá oznámení o úspěšném zachycení; nesmí blokovat.
@@ -77,7 +78,7 @@ func (s *Server) Handler() nethttp.Handler {
 		mux.Handle("/", h)
 		h = mux
 	}
-	return securityHeaders(withClientIP(h))
+	return securityHeaders(withClientIP(s.blockIP(h)))
 }
 
 func writeError(w nethttp.ResponseWriter, status int, code api.ErrorCode, msg string) {

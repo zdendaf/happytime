@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 22
       - name: Lint OpenAPI
-        run: npx --yes @redocly/cli@latest lint --config api/redocly.yaml api/openapi.yaml
+        run: npx --yes @redocly/cli@latest lint --config api/redocly.yaml api/openapi.yaml api/admin.yaml
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
@@ -30,9 +30,9 @@ jobs:
       - name: Generated code matches the contract
         working-directory: backend
         run: |
-          go generate ./internal/api
-          git diff --exit-code -- internal/api || {
-            echo "::error::backend/internal/api/api.gen.go is out of date; run 'go generate ./internal/api' in backend/"
+          go generate ./internal/api ./internal/adminapi
+          git diff --exit-code -- internal/api internal/adminapi || {
+            echo "::error::generated API code is out of date; run 'go generate ./internal/api ./internal/adminapi' in backend/"
             exit 1
           }
 

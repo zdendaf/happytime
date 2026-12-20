@@ -75,17 +75,17 @@ func TestScoreNeverDropsBelowZeroAndPenaltiesRespectPeriod(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rows, err := s.Leaderboard(ctx, nil, 10, 0)
+	rows, err := s.Leaderboard(ctx, nil, 1, 10, 0)
 	if err != nil || len(rows) != 1 || rows[0].Score != 0 || rows[0].Catches != 1 {
 		t.Fatalf("all: %+v, %v", rows, err)
 	}
 	// období začínající po penalizacích: zachycení tam není, hráč v žebříčku chybí
 	since := int64(7_000)
-	rows, err = s.Leaderboard(ctx, &since, 10, 0)
+	rows, err = s.Leaderboard(ctx, &since, 1, 10, 0)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("later period: %+v, %v", rows, err)
 	}
-	ps, err := s.PlayerSummaryByShareID(ctx, "sharea")
+	ps, err := s.PlayerSummaryByShareID(ctx, "sharea", 1)
 	if err != nil || ps.TotalScore != 0 || ps.Catches != 1 {
 		t.Fatalf("summary: %+v, %v", ps, err)
 	}

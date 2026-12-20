@@ -12,10 +12,18 @@ services:
       # Volitelné: oznámení o zachycení na Discord; prázdné = nic se neposílá.
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
       GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+      # Admin API (SPEC-admin.md): prázdné ADMIN_ADDR = vypnuto. Port se NEPUBLIKUJE; ovládání je
+      # `docker compose exec backend /htadmin ...` (výchozí HT_ADMIN_URL je 127.0.0.1:8081)
+      # nebo SSH tunel (viz zakomentovaný port níže). ADMIN_TOKENS: jmeno:role:sha256hex, čárkou.
+      ADMIN_ADDR: ${ADMIN_ADDR:-}
+      ADMIN_TOKENS: ${ADMIN_TOKENS:-}
     # Jediný publikovaný port => panel na něj napojí doménu.
     # Číslo na hostu přidělí panel sám a naváže ho jen na localhost.
     ports:
       - "8080:8080"
+      # Admin API pro SSH tunel (`ssh -L 8081:127.0.0.1:8081 server`); jen loopback hostitele,
+      # nikdy "8081:8081" ani 0.0.0.0. Vyžaduje ADMIN_ADDR=:8081 v .env.
+      # - "127.0.0.1:8081:8081"
     volumes:
       - dbdata:/data
     healthcheck:

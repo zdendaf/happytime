@@ -154,6 +154,12 @@ func (s *Server) LinkDevice(ctx context.Context, req api.LinkDeviceRequestObject
 		}
 	}
 
+	if blocked, err := s.store.IsDeviceBlocked(ctx, b.DeviceHash); err != nil {
+		return nil, err
+	} else if blocked {
+		return api.LinkDevice403JSONResponse{Code: api.Blocked, Message: "this device is blocked"}, nil
+	}
+
 	now := s.clock.Now()
 	ip, _ := ctx.Value(clientIPKey{}).(string)
 	for _, l := range []struct {

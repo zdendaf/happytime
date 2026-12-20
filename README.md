@@ -78,7 +78,7 @@ Hra nesbírá osobní údaje: žádný e-mail ani jméno, jen přezdívku, hash 
 
 Monorepo: Go backend (`backend/`), Android aplikace v Kotlinu a Compose (`android/`), OpenAPI kontrakt (`api/openapi.yaml`) a nasazení v Dockeru (`deploy/`).
 
-- Specifikace a pravidla hry: [MAIN.md](MAIN.md), rozšíření 2.0 (sekundy, dny, osobní čísla, soukromí): [SPEC-2.0.md](SPEC-2.0.md)
+- Specifikace a pravidla hry: [MAIN.md](MAIN.md), rozšíření 2.0 (sekundy, dny, osobní čísla, soukromí): [SPEC-2.0.md](SPEC-2.0.md), správa hry (admin API, CLI, skill): [SPEC-admin.md](SPEC-admin.md)
 - Sestavení a spuštění aplikace: [android/README.md](android/README.md)
 - Backend lokálně:
 
@@ -87,4 +87,14 @@ Monorepo: Go backend (`backend/`), Android aplikace v Kotlinu a Compose (`androi
   docker run --rm -p 8080:8080 -e PUBLIC_URL=http://localhost:8080 -v happytime-data:/data happytime-backend
   ```
 
-  Konfigurace je z proměnných prostředí (`DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL`, volitelně `BACKGROUND_URL`, `BACKGROUND_INTERVAL`, `DISCORD_WEBHOOK_URL`, `GIPHY_API_KEY`), viz [MAIN.md](MAIN.md) a [deploy/](deploy/).
+  Konfigurace je z proměnných prostředí (`DB_PATH`, `LISTEN_ADDR`, `PUBLIC_URL`, volitelně `BACKGROUND_URL`, `BACKGROUND_INTERVAL`, `DISCORD_WEBHOOK_URL`, `GIPHY_API_KEY`, `ADMIN_ADDR`, `ADMIN_TOKENS`), viz [MAIN.md](MAIN.md) a [deploy/](deploy/).
+
+## Správa hry
+
+Zásahy proti zneužití (zablokování účtu, přejmenování, zneplatnění zachycení, blokace IP adresy nebo zařízení, smazání účtu, audit) se dělají přes **admin API na samostatném portu** a CLI `htadmin`. Admin API je ve výchozím stavu vypnuté (`ADMIN_ADDR` prázdné), port se nepublikuje a na veřejné doméně žádná admin cesta neexistuje.
+
+1. Zapnutí: do `.env` serveru dej `ADMIN_ADDR=:8081` a `ADMIN_TOKENS`. Záznam tokenu a token samotný vytvoří `docker compose exec backend /htadmin token new --name zdenek --role write` (token se zobrazí jen jednou, na serveru je jen jeho hash; role `read` smí jen číst, `write` i měnit).
+2. Ovládání na serveru: `docker compose exec -e HT_ADMIN_TOKEN=… backend /htadmin players find alice`. Z vlastního stroje přes SSH tunel (`ssh -L 8081:127.0.0.1:8081 server`, v compose odkomentuj `127.0.0.1:8081:8081`) a `HT_ADMIN_URL`.
+3. Každá změna vyžaduje `--reason` a bez `--yes` je jen suchý běh. Blokace je vratná (`players unban`, `ip unblock`).
+
+Pro agenty Claude Code je v repu skill [`.claude/skills/happytime-admin`](.claude/skills/happytime-admin/SKILL.md): vyšetřuje a navrhuje, zásah provede až po výslovném „ano“ v chatu. Podrobnosti v [SPEC-admin.md](SPEC-admin.md).

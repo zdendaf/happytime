@@ -210,6 +210,17 @@ func (s *Store) DeletePlayer(ctx context.Context, playerID int64) error {
 		return fmt.Errorf("begin delete tx: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // po commitu je rollback no-op
+	if err := deletePlayerTx(ctx, tx, playerID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit delete: %w", err)
+	}
+	return nil
+}
+
+// deletePlayerTx maže data hráče v dané transakci. Audit správce (admin_audit) se nemaže.
+func deletePlayerTx(ctx context.Context, tx *sql.Tx, playerID int64) error {
 	for _, table := range []string{"catches", "misses", "player_slots", "link_codes"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE player_id = ?`, playerID); err != nil {
 			return fmt.Errorf("delete from %s: %w", table, err)
@@ -217,9 +228,6 @@ func (s *Store) DeletePlayer(ctx context.Context, playerID int64) error {
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM players WHERE id = ?`, playerID); err != nil {
 		return fmt.Errorf("delete player: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit delete: %w", err)
 	}
 	return nil
 }

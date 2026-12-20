@@ -17,9 +17,10 @@ type LeaderboardRow struct {
 // se odečítají penalizace za chybná klepnutí ze stejného období (výsledek nejméně 0).
 // Do žebříčku se dostane hráč s alespoň jedním zachycením v období.
 // sinceMs == nil znamená celé období; jinak se berou záznamy s
-// received_at >= *sinceMs. Při shodě rozhoduje více zachycení, pak dřívější
+// received_at >= *sinceMs. Zablokovaní hráči (v čase nowMs) a zneplatněná zachycení se
+// nezobrazují ani nepočítají. Při shodě rozhoduje více zachycení, pak dřívější
 // registrace (id), takže pořadí je deterministické.
-func (s *Store) Leaderboard(ctx context.Context, sinceMs *int64, limit, offset int) ([]LeaderboardRow, error) {
+func (s *Store) Leaderboard(ctx context.Context, sinceMs *int64, nowMs int64, limit, offset int) ([]LeaderboardRow, error) {
 	var since int64 // 0 = bez omezení (received_at je vždy kladné)
 	if sinceMs != nil {
 		since = *sinceMs
@@ -32,10 +33,11 @@ func (s *Store) Leaderboard(ctx context.Context, sinceMs *int64, limit, offset i
 		       COUNT(*) AS n
 		FROM catches c
 		JOIN players p ON p.id = c.player_id
-		WHERE c.received_at >= ?1
+		WHERE c.received_at >= ?1 AND c.voided_at IS NULL 
+		  AND NOT (p.banned_at IS NOT NULL AND (p.banned_until IS NULL OR p.banned_until > ?4))
 		GROUP BY p.id
 		ORDER BY total DESC, n DESC, p.id ASC
-		LIMIT ?2 OFFSET ?3`, since, limit, offset)
+		LIMIT ?2 OFFSET ?3`, since, limit, offset, nowMs)
 	if err != nil {
 		return nil, fmt.Errorf("select leaderboard: %w", err)
 	}

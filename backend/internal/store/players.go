@@ -59,14 +59,26 @@ type Player struct {
 	ShareID  string
 	TzOffset int
 	TzName   string // prázdné = zóna neoznámena, platí TzOffset
+
+	BanAt    int64 // 0 = nezablokován (unix ms)
+	BanUntil int64 // 0 = natrvalo (je-li BanAt)
 }
+
+// Banned říká, zda je účet v čase nowMs zablokován; vypršení se vyhodnocuje při každém dotazu.
+func (p Player) Banned(nowMs int64) bool {
+	return p.BanAt != 0 && (p.BanUntil == 0 || p.BanUntil > nowMs)
+}
+
+// bannedSQL je podmínka efektivního banu hráče s aliasem p; %s je zástupce času (unix ms).
+const bannedSQL = `(p.banned_at IS NOT NULL AND (p.banned_until IS NULL OR p.banned_until > %s))`
 
 // PlayerByTokenHash najde hráče podle hashe tokenu.
 func (s *Store) PlayerByTokenHash(ctx context.Context, tokenHash string) (Player, error) {
 	var p Player
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, nickname, share_id, tz_offset, COALESCE(tz_name, '') FROM players WHERE token_hash = ?`, tokenHash).
-		Scan(&p.ID, &p.Nickname, &p.ShareID, &p.TzOffset, &p.TzName)
+		`SELECT id, nickname, share_id, tz_offset, COALESCE(tz_name, ''), COALESCE(banned_at, 0), COALESCE(banned_until, 0)
+		 FROM players WHERE token_hash = ?`, tokenHash).
+		Scan(&p.ID, &p.Nickname, &p.ShareID, &p.TzOffset, &p.TzName, &p.BanAt, &p.BanUntil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Player{}, ErrNotFound
 	}
@@ -122,16 +134,19 @@ type PlayerSummary struct {
 	Last       *LastCatch
 }
 
-// PlayerSummaryByShareID vrací veřejný souhrn hráče nebo ErrNotFound.
-func (s *Store) PlayerSummaryByShareID(ctx context.Context, shareID string) (PlayerSummary, error) {
+// PlayerSummaryByShareID vrací veřejný souhrn hráče nebo ErrNotFound (i pro zablokovaného
+// hráče v čase nowMs). Zneplatněná zachycení se nepočítají.
+func (s *Store) PlayerSummaryByShareID(ctx context.Context, shareID string, nowMs int64) (PlayerSummary, error) {
 	var ps PlayerSummary
 	var playerID int64
 	var tzName sql.NullString
+	var banned bool
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, nickname, share_id, tz_name, tz_offset FROM players WHERE share_id = ?`, shareID).
-		Scan(&playerID, &ps.Nickname, &ps.ShareID, &tzName, &ps.TzOffset)
+		`SELECT id, nickname, share_id, tz_name, tz_offset, `+fmt.Sprintf(bannedSQL, "?2")+`
+		 FROM players p WHERE share_id = ?1`, shareID, nowMs).
+		Scan(&playerID, &ps.Nickname, &ps.ShareID, &tzName, &ps.TzOffset, &banned)
 	ps.ID, ps.TzName = playerID, tzName.String
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || banned {
 		return PlayerSummary{}, ErrNotFound
 	}
 	if err != nil {
@@ -140,14 +155,14 @@ func (s *Store) PlayerSummaryByShareID(ctx context.Context, shareID string) (Pla
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT MAX(0, COALESCE(SUM(score), 0) - COALESCE((SELECT SUM(penalty) FROM misses WHERE player_id = ?1), 0)),
 		        COUNT(*)
-		 FROM catches WHERE player_id = ?1`, playerID).
+		 FROM catches WHERE player_id = ?1 AND voided_at IS NULL`, playerID).
 		Scan(&ps.TotalScore, &ps.Catches); err != nil {
 		return PlayerSummary{}, fmt.Errorf("sum catches: %w", err)
 	}
 	var lc LastCatch
 	err = s.db.QueryRowContext(ctx,
 		`SELECT lucky_minute, local_date, score FROM catches
-		 WHERE player_id = ? ORDER BY received_at DESC, id DESC LIMIT 1`, playerID).
+		 WHERE player_id = ? AND voided_at IS NULL ORDER BY received_at DESC, id DESC LIMIT 1`, playerID).
 		Scan(&lc.LuckyMinute, &lc.LocalDate, &lc.Score)
 	switch {
 	case err == nil:

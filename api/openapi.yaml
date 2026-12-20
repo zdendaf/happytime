@@ -62,6 +62,8 @@ paths:
                 $ref: "#/components/schemas/RegisterPlayerResponse"
         "400":
           $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
 
@@ -83,6 +85,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/LinkCode"
         "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
         "429":
           description: Příliš časté žádosti o kód
@@ -117,6 +121,8 @@ paths:
                 $ref: "#/components/schemas/LinkResult"
         "400":
           $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
         "429":
@@ -142,6 +148,8 @@ paths:
           description: Účet smazán
         "401":
           $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/Error"
 
@@ -163,6 +171,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PlayerSlots"
         "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
 
   /v1/players/me/slots/{slot}/reroll:
@@ -190,6 +200,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PlayerSlot"
         "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
@@ -254,6 +266,8 @@ paths:
           $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/Error"
 
@@ -308,6 +322,8 @@ paths:
           $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
         "422":
@@ -358,6 +374,8 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
 
   /:
@@ -463,7 +481,11 @@ components:
       properties:
         code:
           type: string
-          description: Strojově čitelný kód.
+          description: |
+            Strojově čitelný kód. Kódy `account_banned` (účet zablokován správcem; všechny
+            chráněné cesty kromě `DELETE /v1/players/me`) a `blocked` (adresa nebo zařízení
+            zablokováno; vše kromě `/healthz` a `/privacy`) přicházejí vždy s HTTP 403 a klient
+            je nemá opakovat.
           enum:
             - invalid_request
             - unauthorized
@@ -475,6 +497,8 @@ components:
             - rate_limited
             - reroll_limit
             - unavailable
+            - account_banned
+            - blocked
         message:
           type: string
           description: Lidsky čitelný popis.

@@ -107,6 +107,9 @@ func historyRows(items []store.HistoryItem, loc *time.Location) []historyRow {
 			continue
 		}
 		r := historyRow{When: when, Title: it.LuckyMinute, Points: fmt.Sprintf("+%d", it.Score)}
+		if it.Voided {
+			r.Points = "0" // zneplatněné zachycení se nepočítá do bodů
+		}
 		base := 0
 		if it.CatchKind == "personal" {
 			r.Title = it.LuckyMinute + " – " + patternLabels[game.Personal]
@@ -116,6 +119,9 @@ func historyRows(items []store.HistoryItem, loc *time.Location) []historyRow {
 			base, _ = game.Score(p)
 		}
 		r.Detail = breakdown(it, base)
+		if it.Voided {
+			r.Detail = "zneplatněno"
+		}
 		rows = append(rows, r)
 	}
 	return rows
@@ -166,7 +172,7 @@ func render(name string, data any) ([]byte, error) {
 func htmlBody(b []byte) (io.Reader, int64) { return bytes.NewReader(b), int64(len(b)) }
 
 func (s *Server) GetLeaderboardPage(ctx context.Context, _ api.GetLeaderboardPageRequestObject) (api.GetLeaderboardPageResponseObject, error) {
-	rows, err := s.store.Leaderboard(ctx, nil, webLeaderboardSize, 0)
+	rows, err := s.store.Leaderboard(ctx, nil, s.clock.Now().UnixMilli(), webLeaderboardSize, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +202,7 @@ func (s *Server) GetPlayerPage(ctx context.Context, req api.GetPlayerPageRequest
 		return api.GetPlayerPage404TexthtmlResponse{Body: body, ContentLength: n}, nil
 	}
 
-	ps, err := s.store.PlayerSummaryByShareID(ctx, req.ShareId)
+	ps, err := s.store.PlayerSummaryByShareID(ctx, req.ShareId, s.clock.Now().UnixMilli())
 	if err == store.ErrNotFound {
 		return notFound()
 	}

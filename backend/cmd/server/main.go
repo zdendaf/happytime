@@ -15,6 +15,8 @@ import (
 	"time"
 	_ "time/tzdata" // IANA zóny hráčů; distroless image nemá systémová data zón
 
+	"github.com/zdendaf/happytime/backend/internal/admin"
+	"github.com/zdendaf/happytime/backend/internal/admin/token"
 	"github.com/zdendaf/happytime/backend/internal/backdrop"
 	apphttp "github.com/zdendaf/happytime/backend/internal/http"
 	"github.com/zdendaf/happytime/backend/internal/notify"
@@ -35,6 +37,11 @@ type config struct {
 
 	BackgroundURL      string
 	BackgroundInterval time.Duration
+
+	// Admin API (SPEC-admin.md): prázdná ADMIN_ADDR = vypnuto. ADMIN_TOKENS jsou záznamy
+	// jmeno:role:sha256hex oddělené čárkou.
+	AdminAddr   string
+	AdminTokens string
 }
 
 func loadConfig() config {
@@ -48,6 +55,9 @@ func loadConfig() config {
 
 		BackgroundURL:      env("BACKGROUND_URL", backdrop.DefaultURL),
 		BackgroundInterval: envDuration("BACKGROUND_INTERVAL", time.Hour),
+
+		AdminAddr:   strings.TrimSpace(os.Getenv("ADMIN_ADDR")),
+		AdminTokens: strings.TrimSpace(os.Getenv("ADMIN_TOKENS")),
 	}
 }
 
@@ -106,6 +116,13 @@ func run(log *slog.Logger) error {
 		}
 	}
 
+	// Blokace IP se načtou před startem; dál je obnovuje údržba (60 s) a admin API po každé změně.
+	if err := api.RefreshBlocklist(ctx); err != nil {
+		return fmt.Errorf("load ip blocks: %w", err)
+	}
+	go api.RunMaintenance(ctx)
+	adminSrv := startAdmin(ctx, cfg, st, api, log)
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           api.Handler(),
@@ -130,7 +147,43 @@ func run(log *slog.Logger) error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if adminSrv != nil {
+		if err := adminSrv.Shutdown(shutdownCtx); err != nil {
+			log.Error("admin shutdown failed", "err", err)
+		}
+	}
 	return srv.Shutdown(shutdownCtx)
+}
+
+// startAdmin spustí admin API na vlastním portu. Vypnuté (prázdná ADMIN_ADDR), s neplatným
+// ADMIN_TOKENS nebo při chybě naslouchání vrací nil a jen zaloguje; hlavní server běží dál.
+func startAdmin(ctx context.Context, cfg config, st *store.Store, pub *apphttp.Server, log *slog.Logger) *http.Server {
+	if cfg.AdminAddr == "" {
+		return nil
+	}
+	tokens, err := token.Parse(cfg.AdminTokens)
+	if err != nil {
+		log.Error("ADMIN_TOKENS invalid, admin API not started", "err", err)
+		return nil
+	}
+	adm := admin.NewServer(st, timesync.System{}, log, tokens).OnIPBlocksChanged(func() {
+		if err := pub.RefreshBlocklist(ctx); err != nil {
+			log.Error("blocklist refresh failed", "err", err)
+		}
+	})
+	ln, err := net.Listen("tcp", cfg.AdminAddr)
+	if err != nil {
+		log.Error("admin listen failed, admin API not started", "addr", cfg.AdminAddr, "err", err)
+		return nil
+	}
+	srv := &http.Server{Handler: adm.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		log.Info("admin API listening", "addr", cfg.AdminAddr, "tokens", len(tokens))
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			log.Error("admin server stopped", "err", err)
+		}
+	}()
+	return srv
 }
 
 // healthcheck volá /healthz na lokálním portu; distroless image nemá curl.
