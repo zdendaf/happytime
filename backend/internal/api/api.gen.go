@@ -353,8 +353,11 @@ type JoinPartyResult struct {
 
 // Leaderboard defines model for Leaderboard.
 type Leaderboard struct {
-	Items  []LeaderboardEntry `json:"items"`
-	Period LeaderboardPeriod  `json:"period"`
+	Items []LeaderboardEntry `json:"items"`
+
+	// Period Období součtu. `week` a `day` jsou klouzavá okna (posledních 7 × 24 h, resp. 24 h) podle serverového
+	// času příjmu zachycení. Webový žebříček používá okno `week`.
+	Period LeaderboardPeriod `json:"period"`
 }
 
 // LeaderboardEntry defines model for LeaderboardEntry.
@@ -368,7 +371,8 @@ type LeaderboardEntry struct {
 	ShareId string `json:"shareId"`
 }
 
-// LeaderboardPeriod defines model for LeaderboardPeriod.
+// LeaderboardPeriod Období součtu. `week` a `day` jsou klouzavá okna (posledních 7 × 24 h, resp. 24 h) podle serverového
+// času příjmu zachycení. Webový žebříček používá okno `week`.
 type LeaderboardPeriod string
 
 // LinkCode defines model for LinkCode.
