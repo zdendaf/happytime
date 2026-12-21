@@ -27,6 +27,7 @@ const (
 	CatchResultPatternSequence   CatchResultPattern = "sequence"
 	CatchResultPatternTriple     CatchResultPattern = "triple"
 	CatchResultPatternTwin       CatchResultPattern = "twin"
+	CatchResultPatternYear       CatchResultPattern = "year"
 )
 
 // Valid indicates whether the value is a known member of the CatchResultPattern enum.
@@ -49,6 +50,8 @@ func (e CatchResultPattern) Valid() bool {
 	case CatchResultPatternTriple:
 		return true
 	case CatchResultPatternTwin:
+		return true
+	case CatchResultPatternYear:
 		return true
 	default:
 		return false
@@ -222,7 +225,8 @@ type CatchResult struct {
 	// repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
 	// pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20),
 	// personal (osobní číslo hráče, základ 30 b.), date (datová minuta, která není šťastná,
-	// základ 30 b.). Klient hodnotu bere jako text: časem mohou přibýt další.
+	// základ 30 b.), year (minuta z roku, základ 15 b.). Klient hodnotu bere jako text:
+	// časem mohou přibýt další.
 	Pattern CatchResultPattern `json:"pattern"`
 
 	// PersonalMultiplier Osobní násobek slotu (1,0–3,0); jen u `pattern = personal`.
@@ -233,7 +237,8 @@ type CatchResult struct {
 
 	// Score Body za zachycení = round(baseScore × secondsMultiplier × dayMultiplier × usageMultiplier);
 	// u osobní minuty round(baseScore × personalMultiplier × secondsMultiplier × dayMultiplier × usageMultiplier).
-	// u datové minuty (`pattern = date`) round(30 × dayMultiplier × usageMultiplier).
+	// u datové minuty (`pattern = date`) round(30 × dayMultiplier × usageMultiplier);
+	// u minuty z roku (`pattern = year`) round(15 × dayMultiplier × usageMultiplier).
 	// V partě se výsledek vynásobí `groupMultiplier` (SPEC-2.2.md). Zaokrouhluje se jednou na konci.
 	Score int `json:"score"`
 
@@ -251,7 +256,8 @@ type CatchResult struct {
 // repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
 // pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20),
 // personal (osobní číslo hráče, základ 30 b.), date (datová minuta, která není šťastná,
-// základ 30 b.). Klient hodnotu bere jako text: časem mohou přibýt další.
+// základ 30 b.), year (minuta z roku, základ 15 b.). Klient hodnotu bere jako text:
+// časem mohou přibýt další.
 type CatchResultPattern string
 
 // CooldownError defines model for CooldownError.
@@ -282,7 +288,7 @@ type CreatePartyRequest struct {
 
 // DateMinute defines model for DateMinute.
 type DateMinute struct {
-	// Pattern `date`, pokud minuta není šťastná; jinak vzor šťastné minuty (`palindrome`, `repeating`, …).
+	// Pattern `date`, pokud minuta není šťastná; `year` u minuty z roku; jinak vzor šťastné minuty (`palindrome`, `repeating`, …).
 	// Klient hodnotu bere jako text.
 	Pattern string `json:"pattern"`
 

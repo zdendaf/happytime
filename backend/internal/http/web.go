@@ -89,6 +89,7 @@ var patternLabels = map[game.Pattern]string{
 	game.Round:      "Celá hodina",
 	game.Personal:   "Osobní číslo",
 	game.Date:       "Datum",
+	game.Year:       "Minuta z roku",
 }
 
 // formatMult formátuje násobek česky: 2 → „2“, 1,8 → „1,8“.
@@ -123,8 +124,13 @@ func historyRows(items []store.HistoryItem, loc *time.Location) []historyRow {
 			}
 			base = game.PersonalBase
 		} else if it.CatchKind == "date" {
-			r.Title = it.LuckyMinute + " – " + patternLabels[game.Date]
-			base = game.DateBase
+			if game.IsYearMinute(it.LocalDate, it.LuckyMinute) { // SPEC-2.4.md: minuta z roku je druh datové (15 b.)
+				r.Title = it.LuckyMinute + " – " + patternLabels[game.Year]
+				base = game.YearBase
+			} else {
+				r.Title = it.LuckyMinute + " – " + patternLabels[game.Date]
+				base = game.DateBase
+			}
 		} else if p, ok := game.Classify(it.LuckyMinute); ok {
 			r.Title = it.LuckyMinute + " – " + patternLabels[p]
 			base, _ = game.Score(p)

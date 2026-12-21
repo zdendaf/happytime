@@ -275,14 +275,18 @@ func TestGetDateMinutes(t *testing.T) {
 		date string
 		want []string // "čas:vzor"
 	}{
-		{"2026-12-21", []string{"21:12:palindrome", "12:21:palindrome"}},
-		{"2026-12-19", []string{"19:12:date", "12:19:date"}},
-		{"2026-12-24", []string{"12:24:date"}},
-		{"2026-03-15", []string{"15:03:date", "03:15:date"}},
-		{"2026-11-11", []string{"11:11:repeating"}},
-		{"2026-12-12", []string{"12:12:twin"}},
-		{"2024-02-29", []string{"02:29:date"}},
-		{"2026-12-23", []string{"23:12:date", "12:23:date"}},
+		// od SPEC-2.4.md přibývá minuta z roku (2026 → 20:26, 2024 → 20:24)
+		{"2026-12-21", []string{"21:12:palindrome", "12:21:palindrome", "20:26:year"}},
+		{"2026-12-19", []string{"19:12:date", "12:19:date", "20:26:year"}},
+		{"2026-12-24", []string{"12:24:date", "20:26:year"}},
+		{"2026-03-15", []string{"15:03:date", "03:15:date", "20:26:year"}},
+		{"2026-11-11", []string{"11:11:repeating", "20:26:year"}},
+		{"2026-12-12", []string{"12:12:twin", "20:26:year"}},
+		{"2024-02-29", []string{"02:29:date", "20:24:year"}},
+		{"2026-12-23", []string{"23:12:date", "12:23:date", "20:26:year"}},
+		{"2012-12-20", []string{"20:12:date", "12:20:date"}},               // minuta z roku 20:12 je zároveň datová: jednou, vyšší vzor
+		{"2020-06-15", []string{"15:06:date", "06:15:date", "20:20:twin"}}, // minuta z roku 20:20 je šťastná: vzor šťastné minuty
+		{"2060-06-15", []string{"15:06:date", "06:15:date"}},               // rok 2060 minutu z roku nemá
 	}
 	ts := newTestServer(t)
 	for _, tt := range tests {
@@ -302,7 +306,7 @@ func TestGetDateMinutes(t *testing.T) {
 			t.Errorf("%s: Cache-Control %q", tt.date, cc)
 		}
 		for _, m := range got.Minutes { // vzor odpovídá Classify, jinak je to „date“
-			if p, ok := game.Classify(m.Time); (ok && m.Pattern != string(p)) || (!ok && m.Pattern != "date") {
+			if p, ok := game.Classify(m.Time); (ok && m.Pattern != string(p)) || (!ok && m.Pattern != "date" && m.Pattern != "year") {
 				t.Errorf("%s %s: vzor %s", tt.date, m.Time, m.Pattern)
 			}
 		}
@@ -410,4 +414,101 @@ func TestPrivacyPageMentionsPartyCameraAndNFC(t *testing.T) {
 			t.Errorf("zásady neobsahují %q", want)
 		}
 	}
+}
+
+// TestYearMinuteCatch hlídá SPEC-2.4.md: minuta z roku (2026 → 20:26) je zachycení za 15 b. × den × telefon.
+func TestYearMinuteCatch(t *testing.T) {
+	zero := 0
+	tests := []struct {
+		name     string
+		at       time.Time
+		usage    *int
+		wantCode int
+		pattern  string
+		score    int
+		dayMult  float64
+	}{
+		{"obyčejný den", time.Date(2026, 12, 19, 20, 26, 30, 0, time.UTC), nil, 201, "year", 15, 1},
+		{"telefon ×2", time.Date(2026, 12, 19, 20, 26, 30, 0, time.UTC), &zero, 201, "year", 30, 1},
+		{"šťastný den ×2", time.Date(2026, 12, 21, 20, 26, 30, 0, time.UTC), nil, 201, "year", 30, 2},
+		{"svátek ×2", time.Date(2026, 12, 24, 20, 26, 30, 0, time.UTC), nil, 201, "year", 30, 2},
+		{"tolerance 5 s po konci minuty", time.Date(2026, 12, 19, 20, 27, 3, 0, time.UTC), nil, 201, "year", 15, 1},
+		{"po toleranci je to chyba", time.Date(2026, 12, 19, 20, 27, 6, 0, time.UTC), nil, 422, "", 0, 0},
+		{"rok 2060 minutu z roku nemá (20:60 neexistuje, 20:26 je chyba)", time.Date(2060, 12, 19, 20, 26, 30, 0, time.UTC), nil, 422, "", 0, 0},
+		{"rok 2031 → 20:31", time.Date(2031, 12, 19, 20, 31, 30, 0, time.UTC), nil, 201, "year", 15, 1},
+		{"v roce 2031 není 20:26 minutou z roku", time.Date(2031, 12, 19, 20, 26, 30, 0, time.UTC), nil, 422, "", 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := newTestServerWithClock(t, fixedClock(tt.at))
+			tok := register(t, ts, "ab", 0)
+			code, c, out := catchAt(t, ts.URL, tok, tt.usage)
+			if code != tt.wantCode {
+				t.Fatalf("%d %s", code, out)
+			}
+			if code != 201 {
+				return
+			}
+			if c.Pattern != tt.pattern || c.Score != tt.score || c.DayMultiplier != tt.dayMult ||
+				c.BaseScore != 15 || c.SecondsMultiplier != 1 || c.Slot != nil || c.PersonalMultiplier != nil {
+				t.Fatalf("%s", out)
+			}
+		})
+	}
+}
+
+func TestYearMinuteOncePrecedenceAndHistory(t *testing.T) {
+	t.Run("jednou za minutu a den", func(t *testing.T) {
+		ts := newTestServerWithClock(t, fixedClock(time.Date(2026, 12, 19, 20, 26, 30, 0, time.UTC)))
+		tok := register(t, ts, "ab", 0)
+		if code, _, out := catchAt(t, ts.URL, tok, nil); code != 201 {
+			t.Fatalf("%d %s", code, out)
+		}
+		if code, _, out := catchAt(t, ts.URL, tok, nil); code != 409 {
+			t.Fatalf("druhé zachycení: %d %s", code, out)
+		}
+	})
+	t.Run("osobní minuta přebíjí minutu z roku", func(t *testing.T) {
+		clock := &testClock{t: time.Date(2026, 12, 19, 8, 0, 30, 0, time.UTC)}
+		ts := newTestServerWithClock(t, clock)
+		tok := register(t, ts, "ab", 0)
+		if code, out := putSlot(t, ts.URL, tok, 1, "20:26:50"); code != 200 {
+			t.Fatalf("%d %s", code, out)
+		}
+		clock.t = time.Date(2026, 12, 19, 20, 26, 30, 0, time.UTC)
+		code, c, out := catchAt(t, ts.URL, tok, nil)
+		if code != 201 || c.Pattern != "personal" || c.Score != 30 {
+			t.Fatalf("osobní: %d %s", code, out)
+		}
+	})
+	t.Run("šťastná minuta z roku je šťastná (rok 2020 → 20:20)", func(t *testing.T) {
+		ts := newTestServerWithClock(t, fixedClock(time.Date(2020, 6, 15, 20, 20, 30, 0, time.UTC)))
+		tok := register(t, ts, "ab", 0)
+		if code, c, out := catchAt(t, ts.URL, tok, nil); code != 201 || c.Pattern != "twin" || c.BaseScore != 40 {
+			t.Fatalf("%d %s", code, out)
+		}
+	})
+	t.Run("historie a oznámení", func(t *testing.T) {
+		clock := &testClock{t: time.Date(2026, 12, 24, 20, 26, 30, 0, time.UTC)}
+		env := newEnvServer(t, clock)
+		rec := recordingNotifier{got: make(chan notify.Catch, 4)}
+		env.srv.notifier = rec
+		r := env.register(t, "aa", "Alice")
+		if code, c, out := catchAt(t, env.URL, r.Token, nil); code != 201 || c.Pattern != "year" || c.Score != 30 {
+			t.Fatalf("%d %s", code, out)
+		}
+		n := <-rec.got
+		if n.Pattern != "year" || n.PatternLabel != "Minuta z roku" || n.Minute != "20:26" || n.Score != 30 {
+			t.Errorf("oznámení: %+v", n)
+		}
+		if msg := notify.Message(n); !strings.Contains(msg, "Minuta z roku") {
+			t.Errorf("zpráva: %s", msg)
+		}
+		_, page := get(t, env.URL+"/p/"+r.ShareID)
+		for _, want := range []string{"20:26 – Minuta z roku", "základ 15 × den 2", "&#43;30"} {
+			if !strings.Contains(page, want) {
+				t.Errorf("chybí %q:\n%s", want, page)
+			}
+		}
+	})
 }

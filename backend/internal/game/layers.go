@@ -21,6 +21,13 @@ const Date Pattern = "date"
 // DateBase je základ bodů za datovou minutu, která není šťastná.
 const DateBase = 30
 
+// Year je hodnota `pattern` u zachycení minuty z roku (SPEC-2.4.md), která není šťastná,
+// osobní ani datová.
+const Year Pattern = "year"
+
+// YearBase je základ bodů za minutu z roku.
+const YearBase = 15
+
 // --- Sekundy ---
 
 // SecondPattern je vzor šťastné sekundy HH:MM:SS (nad šesti číslicemi).
@@ -235,6 +242,41 @@ func IsDateMinute(date, minute string) bool {
 		}
 	}
 	return false
+}
+
+// --- Minuta z roku (SPEC-2.4.md) ---
+
+// YearMinute vrací minutu z roku: "HH:MM" z první a poslední dvojice číslic roku (2026 → "20:26").
+// Rok bez platného času (HH > 23 nebo MM > 59, např. 2060) minutu z roku nemá.
+func YearMinute(year int) (string, bool) {
+	h, m := year/100, year%100
+	if year < 0 || h > 23 || m > 59 {
+		return "", false
+	}
+	return fmt.Sprintf("%02d:%02d", h, m), true
+}
+
+// YearMinuteOf vrací minutu z roku pro lokální datum "YYYY-MM-DD". Neplatné datum dává false.
+func YearMinuteOf(date string) (string, bool) {
+	d, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return "", false
+	}
+	return YearMinute(d.Year())
+}
+
+// IsYearMinute říká, zda je minuta "HH:MM" minutou z roku data "YYYY-MM-DD" a zároveň není ani
+// šťastná, ani datová minuta toho dne (přednost podle SPEC-2.4.md §2.4: šťastná > osobní > datová > rok;
+// osobní minutu zná jen server podle slotů hráče, řeší se při klasifikaci zachycení).
+func IsYearMinute(date, minute string) bool {
+	ym, ok := YearMinuteOf(date)
+	if !ok || ym != minute {
+		return false
+	}
+	if _, lucky := Classify(minute); lucky {
+		return false
+	}
+	return !IsDateMinute(date, minute)
 }
 
 // DateDayMultiplier vrací násobek dne pro datovou minutu, která není šťastná. Shoda data

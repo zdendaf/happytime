@@ -295,8 +295,10 @@ paths:
       description: |
         Datum dne je čas: pro datum `DD.MM.` jsou datovými minutami `DD:MM` (jen pro `DD ≤ 23`)
         a `MM:DD`. Je-li datová minuta zároveň šťastná, `pattern` je její vzor (např. `palindrome`),
-        jinak `date` (zachycení za 30 b. × násobek dne). Povinné `date` je platné datum z let 1970–2200
-        (jinak 400). Odpověď je cachovatelná.
+        jinak `date` (zachycení za 30 b. × násobek dne). K nim přibývá **minuta z roku** (`HH:MM` z první
+        a poslední dvojice číslic roku, 2026 → `20:26`, existuje do roku 2059): `pattern` je `year`
+        (zachycení za 15 b. × násobek dne); je-li zároveň datová nebo šťastná, uvede se jednou s vyšším vzorem.
+        Povinné `date` je platné datum z let 1970–2200 (jinak 400). Odpověď je cachovatelná.
       parameters:
         - name: date
           in: query
@@ -829,7 +831,8 @@ components:
           description: |
             Body za zachycení = round(baseScore × secondsMultiplier × dayMultiplier × usageMultiplier);
             u osobní minuty round(baseScore × personalMultiplier × secondsMultiplier × dayMultiplier × usageMultiplier).
-            u datové minuty (`pattern = date`) round(30 × dayMultiplier × usageMultiplier).
+            u datové minuty (`pattern = date`) round(30 × dayMultiplier × usageMultiplier);
+            u minuty z roku (`pattern = year`) round(15 × dayMultiplier × usageMultiplier).
             V partě se výsledek vynásobí `groupMultiplier` (SPEC-2.2.md). Zaokrouhluje se jednou na konci.
         baseScore:
           type: integer
@@ -850,8 +853,9 @@ components:
             repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
             pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20),
             personal (osobní číslo hráče, základ 30 b.), date (datová minuta, která není šťastná,
-            základ 30 b.). Klient hodnotu bere jako text: časem mohou přibýt další.
-          enum: [repeating, sequence, palindrome, pairs, twin, triple, round, personal, date]
+            základ 30 b.), year (minuta z roku, základ 15 b.). Klient hodnotu bere jako text:
+            časem mohou přibýt další.
+          enum: [repeating, sequence, palindrome, pairs, twin, triple, round, personal, date, year]
         secondsMultiplier:
           type: number
           format: float
@@ -1018,7 +1022,7 @@ components:
         pattern:
           type: string
           description: |
-            `date`, pokud minuta není šťastná; jinak vzor šťastné minuty (`palindrome`, `repeating`, …).
+            `date`, pokud minuta není šťastná; `year` u minuty z roku; jinak vzor šťastné minuty (`palindrome`, `repeating`, …).
             Klient hodnotu bere jako text.
 
     DateMinutes:

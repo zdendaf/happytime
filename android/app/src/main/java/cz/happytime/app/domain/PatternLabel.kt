@@ -12,6 +12,7 @@ object PatternLabel {
         "round" -> "Celá hodina"
         "personal" -> "Osobní číslo"
         "date" -> "Datum"
+        "year" -> "Minuta z roku"
         else -> "Šťastná minuta"
     }
 }

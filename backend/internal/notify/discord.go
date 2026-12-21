@@ -177,6 +177,8 @@ func Message(c Catch) string {
 		what, label = "Osobní číslo", ""
 	case c.Pattern == "date":
 		what, label = "Datová minuta", "" // vzor „Datum“ by jen opakoval nadpis
+	case c.Pattern == "year":
+		what, label = "Minuta z roku", ""
 	}
 	if len(c.Bonuses) > 0 {
 		label = strings.Join(append([]string{label}, c.Bonuses...), ", ")

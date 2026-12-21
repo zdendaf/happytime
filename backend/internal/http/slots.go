@@ -180,6 +180,14 @@ func (s *Server) GetDateMinutes(_ context.Context, req api.GetDateMinutesRequest
 		}
 		out.Minutes = append(out.Minutes, api.DateMinute{Time: m, Pattern: pattern})
 	}
+	// minuta z roku (SPEC-2.4.md): jednou, s vyšším vzorem, je-li zároveň datová nebo šťastná
+	if ym, ok := game.YearMinuteOf(date); ok && !game.IsDateMinute(date, ym) {
+		pattern := string(game.Year)
+		if p, lucky := game.Classify(ym); lucky {
+			pattern = string(p)
+		}
+		out.Minutes = append(out.Minutes, api.DateMinute{Time: ym, Pattern: pattern})
+	}
 	cc := "public, max-age=86400"
 	return api.GetDateMinutes200JSONResponse{Body: out, Headers: api.GetDateMinutes200ResponseHeaders{CacheControl: &cc}}, nil
 }

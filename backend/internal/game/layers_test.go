@@ -410,3 +410,55 @@ func TestSlotMinuteAllowed(t *testing.T) {
 		t.Error("minuty mimo den musí být zakázané")
 	}
 }
+
+func TestYearMinute(t *testing.T) {
+	tests := []struct {
+		year int
+		want string
+		ok   bool
+	}{
+		{2000, "20:00", true}, {2026, "20:26", true}, {2031, "20:31", true}, {2059, "20:59", true},
+		{2060, "", false}, {2099, "", false}, {2100, "21:00", true}, {2159, "21:59", true},
+		{2160, "", false}, {2359, "23:59", true}, {2400, "", false}, {999, "09:99", false}, {-1, "", false},
+	}
+	for _, tt := range tests {
+		got, ok := YearMinute(tt.year)
+		if ok != tt.ok || (ok && got != tt.want) {
+			t.Errorf("YearMinute(%d) = %q, %v; čekám %q, %v", tt.year, got, ok, tt.want, tt.ok)
+		}
+	}
+	if m, ok := YearMinuteOf("2026-12-21"); !ok || m != "20:26" {
+		t.Errorf("YearMinuteOf = %q, %v", m, ok)
+	}
+	if _, ok := YearMinuteOf("neplatne"); ok {
+		t.Error("neplatné datum nemá minutu z roku")
+	}
+}
+
+func TestIsYearMinute(t *testing.T) {
+	tests := []struct {
+		name, date, minute string
+		want               bool
+	}{
+		{"2026 každý den", "2026-12-19", "20:26", true},
+		{"2026 i na šťastný den", "2026-12-21", "20:26", true},
+		{"jiná minuta", "2026-12-19", "20:27", false},
+		{"rok 2060 nemá minutu z roku", "2060-12-19", "20:26", false},
+		{"šťastná minuta z roku (2020 → 20:20) je šťastná, ne roční", "2020-06-15", "20:20", false},
+		{"minuta z roku shodná s datem (20.12.2012) je datová", "2012-12-20", "20:12", false},
+		{"neplatné datum", "x", "20:26", false},
+	}
+	for _, tt := range tests {
+		if got := IsYearMinute(tt.date, tt.minute); got != tt.want {
+			t.Errorf("%s: IsYearMinute(%s, %s) = %v", tt.name, tt.date, tt.minute, got)
+		}
+	}
+	// skóre: 15 b. × násobek dne × telefon
+	day, _ := DateDayMultiplier("2026-12-24")
+	if got := Total(YearBase, 1, day, 10, 10); got != 30 {
+		t.Errorf("svátek: %d", got)
+	}
+	if got := Total(YearBase, 1, 1, 10, 15); got != 23 { // 15 × 1,5 = 22,5 → 23
+		t.Errorf("telefon ×1,5: %d", got)
+	}
+}

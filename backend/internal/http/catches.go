@@ -110,7 +110,7 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		SecondsMult:  float64(best.secMult),
 		DayMult:      float64(best.dayMult),
 		PersonalMult: best.personalMult(),
-		DateMinute:   best.pattern == game.Date,
+		DateMinute:   best.pattern == game.Date || best.pattern == game.Year, // minuta z roku je druh datové (kind = date)
 		CustomSlot:   best.customSlot,
 	})
 	if errors.Is(err, store.ErrAlreadyCaught) {
@@ -245,6 +245,13 @@ func evaluateCandidate(c timesync.Candidate, sec int, slots []store.Slot, now ti
 	if game.IsDateMinute(c.Date, c.Minute) {
 		dayMult, dayReason = game.DateDayMultiplier(c.Date)
 		o.pattern, o.base, o.dayMult, o.dayReason, o.secMult = game.Date, game.DateBase, dayMult, dayReason, 1
+		o.total = game.Total(o.base, 1, dayMult, 10, usageTenths)
+		o.raw = game.RawScore(o.base, 1, dayMult, 10, usageTenths)
+		return o, true, nil
+	}
+	if game.IsYearMinute(c.Date, c.Minute) {
+		dayMult, dayReason = game.DateDayMultiplier(c.Date)
+		o.pattern, o.base, o.dayMult, o.dayReason, o.secMult = game.Year, game.YearBase, dayMult, dayReason, 1
 		o.total = game.Total(o.base, 1, dayMult, 10, usageTenths)
 		o.raw = game.RawScore(o.base, 1, dayMult, 10, usageTenths)
 		return o, true, nil
