@@ -14,6 +14,7 @@ type slotBody struct {
 	SinceMs      int64
 	Multiplier   float64
 	ClaimedToday bool
+	Custom       bool
 }
 
 type slotsBody struct {

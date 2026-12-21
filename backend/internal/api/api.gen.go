@@ -18,6 +18,7 @@ import (
 
 // Defines values for CatchResultPattern.
 const (
+	CatchResultPatternDate       CatchResultPattern = "date"
 	CatchResultPatternPairs      CatchResultPattern = "pairs"
 	CatchResultPatternPalindrome CatchResultPattern = "palindrome"
 	CatchResultPatternPersonal   CatchResultPattern = "personal"
@@ -31,6 +32,8 @@ const (
 // Valid indicates whether the value is a known member of the CatchResultPattern enum.
 func (e CatchResultPattern) Valid() bool {
 	switch e {
+	case CatchResultPatternDate:
+		return true
 	case CatchResultPatternPairs:
 		return true
 	case CatchResultPatternPalindrome:
@@ -61,6 +64,7 @@ const (
 	DeviceRegistered ErrorCode = "device_registered"
 	InvalidCode      ErrorCode = "invalid_code"
 	InvalidRequest   ErrorCode = "invalid_request"
+	InvalidSlot      ErrorCode = "invalid_slot"
 	NotLuckyMinute   ErrorCode = "not_lucky_minute"
 	RateLimited      ErrorCode = "rate_limited"
 	RerollLimit      ErrorCode = "reroll_limit"
@@ -84,6 +88,8 @@ func (e ErrorCode) Valid() bool {
 	case InvalidCode:
 		return true
 	case InvalidRequest:
+		return true
+	case InvalidSlot:
 		return true
 	case NotLuckyMinute:
 		return true
@@ -165,7 +171,7 @@ type CatchResult struct {
 	// DayMultiplier Násobek za šťastný den (1, 2 nebo 3).
 	DayMultiplier float32 `json:"dayMultiplier"`
 
-	// DayReason `same_digits`, `palindrome`, `holiday` nebo `date_time_match`; chybí při násobku 1.
+	// DayReason `same_digits`, `palindrome`, `holiday` nebo `date_time_match` (šťastná minuta = `DD:MM` nebo `MM:DD` data); chybí při násobku 1.
 	DayReason *string `json:"dayReason"`
 
 	// ExactSecond Čas `HH:MM:SS`, který určil server (v zóně hráče). Klientovi se nevěří.
@@ -184,8 +190,8 @@ type CatchResult struct {
 	// Pattern Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
 	// repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
 	// pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20),
-	// personal (osobní číslo hráče, základ 30 b.). Klient hodnotu bere jako text:
-	// časem mohou přibýt další.
+	// personal (osobní číslo hráče, základ 30 b.), date (datová minuta, která není šťastná,
+	// základ 30 b.). Klient hodnotu bere jako text: časem mohou přibýt další.
 	Pattern CatchResultPattern `json:"pattern"`
 
 	// PersonalMultiplier Osobní násobek slotu (1,0–3,0); jen u `pattern = personal`.
@@ -196,6 +202,7 @@ type CatchResult struct {
 
 	// Score Body za zachycení = round(baseScore × secondsMultiplier × dayMultiplier × usageMultiplier);
 	// u osobní minuty round(baseScore × personalMultiplier × secondsMultiplier × dayMultiplier × usageMultiplier).
+	// u datové minuty (`pattern = date`) round(30 × dayMultiplier × usageMultiplier).
 	// Zaokrouhluje se jednou na konci.
 	Score int `json:"score"`
 
@@ -212,8 +219,8 @@ type CatchResult struct {
 // CatchResultPattern Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
 // repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
 // pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20),
-// personal (osobní číslo hráče, základ 30 b.). Klient hodnotu bere jako text:
-// časem mohou přibýt další.
+// personal (osobní číslo hráče, základ 30 b.), date (datová minuta, která není šťastná,
+// základ 30 b.). Klient hodnotu bere jako text: časem mohou přibýt další.
 type CatchResultPattern string
 
 // CooldownError defines model for CooldownError.
@@ -232,6 +239,26 @@ type CreateCatchRequest struct {
 	// server hodnotu omezí na 60. Vynechat nebo null, pokud hráč nepovolil PACKAGE_USAGE_STATS.
 	// Bonus: 0–5 min ×2,0; 6–15 ×1,5; 16–30 ×1,0; víc ×0,5; neznámé ×1,0.
 	UsageMinutes *int `json:"usageMinutes"`
+}
+
+// DateMinute defines model for DateMinute.
+type DateMinute struct {
+	// Pattern `date`, pokud minuta není šťastná; jinak vzor šťastné minuty (`palindrome`, `repeating`, …).
+	// Klient hodnotu bere jako text.
+	Pattern string `json:"pattern"`
+
+	// Time Datová minuta `HH:MM`.
+	//
+	// Example: 21:12
+	Time string `json:"time"`
+}
+
+// DateMinutes defines model for DateMinutes.
+type DateMinutes struct {
+	Date openapi_types.Date `json:"date"`
+
+	// Minutes 1 nebo 2 datové minuty dne (`DD:MM` jen pro `DD ≤ 23`, a `MM:DD`).
+	Minutes []DateMinute `json:"minutes"`
 }
 
 // Error defines model for Error.
@@ -343,6 +370,9 @@ type PlayerSlot struct {
 	// ClaimedToday Zda byl slot dnes (v lokálním dni hráče) už zachycen.
 	ClaimedToday bool `json:"claimedToday"`
 
+	// Custom Zda čas slotu nastavil hráč ručně (`true`), nebo ho vylosoval server (`false`).
+	Custom bool `json:"custom"`
+
 	// Multiplier Aktuální osobní násobek, 1,0 až 3,0 (+0,1 za každý celý týden).
 	Multiplier float32 `json:"multiplier"`
 
@@ -396,6 +426,14 @@ type ServerTime struct {
 	ServerTimeMs int64 `json:"serverTimeMs"`
 }
 
+// SetPlayerSlotRequest defines model for SetPlayerSlotRequest.
+type SetPlayerSlotRequest struct {
+	// Time Čas dne `HH:MM` nebo `HH:MM:SS` v místním čase hráče. Bez sekund se sekunda vylosuje.
+	//
+	// Example: 07:42
+	Time string `json:"time"`
+}
+
 // SetTimeZoneRequest defines model for SetTimeZoneRequest.
 type SetTimeZoneRequest struct {
 	// TimeZone IANA název časové zóny, např. `Europe/Prague`.
@@ -408,6 +446,11 @@ type SetTimeZoneRequest struct {
 //
 // Example: Europe/Prague
 type TimeZoneName = string
+
+// GetDateMinutesParams defines parameters for GetDateMinutes.
+type GetDateMinutesParams struct {
+	Date openapi_types.Date `form:"date" json:"date"`
+}
 
 // GetLeaderboardParams defines parameters for GetLeaderboard.
 type GetLeaderboardParams struct {
@@ -429,6 +472,9 @@ type RegisterPlayerJSONRequestBody = RegisterPlayerRequest
 
 // LinkDeviceJSONRequestBody defines body for LinkDevice for application/json ContentType.
 type LinkDeviceJSONRequestBody = LinkDeviceRequest
+
+// SetPlayerSlotJSONRequestBody defines body for SetPlayerSlot for application/json ContentType.
+type SetPlayerSlotJSONRequestBody = SetPlayerSlotRequest
 
 // SetPlayerTimeZoneJSONRequestBody defines body for SetPlayerTimeZone for application/json ContentType.
 type SetPlayerTimeZoneJSONRequestBody = SetTimeZoneRequest
@@ -453,6 +499,9 @@ type ServerInterface interface {
 	// CreateCatch Zachycení šťastné minuty
 	// (POST /v1/catches)
 	CreateCatch(w http.ResponseWriter, r *http.Request)
+	// GetDateMinutes Datové minuty dne
+	// (GET /v1/date-minutes)
+	GetDateMinutes(w http.ResponseWriter, r *http.Request, params GetDateMinutesParams)
 	// GetLeaderboard JSON žebříček
 	// (GET /v1/leaderboard)
 	GetLeaderboard(w http.ResponseWriter, r *http.Request, params GetLeaderboardParams)
@@ -474,6 +523,9 @@ type ServerInterface interface {
 	// GetPlayerSlots Osobní čísla hráče
 	// (GET /v1/players/me/slots)
 	GetPlayerSlots(w http.ResponseWriter, r *http.Request)
+	// SetPlayerSlot Ruční nastavení osobního čísla
+	// (PUT /v1/players/me/slots/{slot})
+	SetPlayerSlot(w http.ResponseWriter, r *http.Request, slot int)
 	// RerollSlot Nové vylosování osobního čísla
 	// (POST /v1/players/me/slots/{slot}/reroll)
 	RerollSlot(w http.ResponseWriter, r *http.Request, slot int)
@@ -524,6 +576,12 @@ func (_ Unimplemented) CreateCatch(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetDateMinutes Datové minuty dne
+// (GET /v1/date-minutes)
+func (_ Unimplemented) GetDateMinutes(w http.ResponseWriter, r *http.Request, params GetDateMinutesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetLeaderboard JSON žebříček
 // (GET /v1/leaderboard)
 func (_ Unimplemented) GetLeaderboard(w http.ResponseWriter, r *http.Request, params GetLeaderboardParams) {
@@ -563,6 +621,12 @@ func (_ Unimplemented) CreateLinkCode(w http.ResponseWriter, r *http.Request) {
 // GetPlayerSlots Osobní čísla hráče
 // (GET /v1/players/me/slots)
 func (_ Unimplemented) GetPlayerSlots(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetPlayerSlot Ruční nastavení osobního čísla
+// (PUT /v1/players/me/slots/{slot})
+func (_ Unimplemented) SetPlayerSlot(w http.ResponseWriter, r *http.Request, slot int) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -680,6 +744,39 @@ func (siw *ServerInterfaceWrapper) CreateCatch(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateCatch(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDateMinutes operation middleware
+func (siw *ServerInterfaceWrapper) GetDateMinutes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetDateMinutesParams
+
+	// ------------- Required query parameter "date" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "date", r.URL.Query(), &params.Date, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "date"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "date", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDateMinutes(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -842,6 +939,32 @@ func (siw *ServerInterfaceWrapper) GetPlayerSlots(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetPlayerSlots(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPlayerSlot operation middleware
+func (siw *ServerInterfaceWrapper) SetPlayerSlot(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slot" -------------
+	var slot int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slot", chi.URLParam(r, "slot"), &slot, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slot", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPlayerSlot(w, r, slot)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1038,10 +1161,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/v1/players/me/slots", wrapper.GetPlayerSlots)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/players/me/slots/{slot}", wrapper.SetPlayerSlot)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/players/me/slots/{slot}/reroll", wrapper.RerollSlot)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/lucky-days", wrapper.GetLuckyDays)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/date-minutes", wrapper.GetDateMinutes)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/v1/players/me/timezone", wrapper.SetPlayerTimeZone)
@@ -1339,6 +1468,58 @@ func (response CreateCatch429JSONResponse) VisitCreateCatchResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDateMinutesRequestObject struct {
+	Params GetDateMinutesParams
+}
+
+type GetDateMinutesResponseObject interface {
+	VisitGetDateMinutesResponse(w http.ResponseWriter) error
+}
+
+type GetDateMinutes200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type GetDateMinutes200JSONResponse struct {
+	Body    DateMinutes
+	Headers GetDateMinutes200ResponseHeaders
+}
+
+func (response GetDateMinutes200JSONResponse) VisitGetDateMinutesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDateMinutes400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetDateMinutes400JSONResponse) VisitGetDateMinutesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1770,6 +1951,99 @@ func (response GetPlayerSlots403JSONResponse) VisitGetPlayerSlotsResponse(w http
 	return err
 }
 
+type SetPlayerSlotRequestObject struct {
+	Slot int `json:"slot"`
+	Body *SetPlayerSlotJSONRequestBody
+}
+
+type SetPlayerSlotResponseObject interface {
+	VisitSetPlayerSlotResponse(w http.ResponseWriter) error
+}
+
+type SetPlayerSlot200JSONResponse PlayerSlot
+
+func (response SetPlayerSlot200JSONResponse) VisitSetPlayerSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlayerSlot400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetPlayerSlot400JSONResponse) VisitSetPlayerSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlayerSlot401JSONResponse Error
+
+func (response SetPlayerSlot401JSONResponse) VisitSetPlayerSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlayerSlot403JSONResponse Error
+
+func (response SetPlayerSlot403JSONResponse) VisitSetPlayerSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlayerSlot404JSONResponse Error
+
+func (response SetPlayerSlot404JSONResponse) VisitSetPlayerSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlayerSlot429JSONResponse Error
+
+func (response SetPlayerSlot429JSONResponse) VisitSetPlayerSlotResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RerollSlotRequestObject struct {
 	Slot int `json:"slot"`
 }
@@ -1961,6 +2235,9 @@ type StrictServerInterface interface {
 	// CreateCatch Zachycení šťastné minuty
 	// (POST /v1/catches)
 	CreateCatch(ctx context.Context, request CreateCatchRequestObject) (CreateCatchResponseObject, error)
+	// GetDateMinutes Datové minuty dne
+	// (GET /v1/date-minutes)
+	GetDateMinutes(ctx context.Context, request GetDateMinutesRequestObject) (GetDateMinutesResponseObject, error)
 	// GetLeaderboard JSON žebříček
 	// (GET /v1/leaderboard)
 	GetLeaderboard(ctx context.Context, request GetLeaderboardRequestObject) (GetLeaderboardResponseObject, error)
@@ -1982,6 +2259,9 @@ type StrictServerInterface interface {
 	// GetPlayerSlots Osobní čísla hráče
 	// (GET /v1/players/me/slots)
 	GetPlayerSlots(ctx context.Context, request GetPlayerSlotsRequestObject) (GetPlayerSlotsResponseObject, error)
+	// SetPlayerSlot Ruční nastavení osobního čísla
+	// (PUT /v1/players/me/slots/{slot})
+	SetPlayerSlot(ctx context.Context, request SetPlayerSlotRequestObject) (SetPlayerSlotResponseObject, error)
 	// RerollSlot Nové vylosování osobního čísla
 	// (POST /v1/players/me/slots/{slot}/reroll)
 	RerollSlot(ctx context.Context, request RerollSlotRequestObject) (RerollSlotResponseObject, error)
@@ -2191,6 +2471,32 @@ func (sh *strictHandler) CreateCatch(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetDateMinutes operation middleware
+func (sh *strictHandler) GetDateMinutes(w http.ResponseWriter, r *http.Request, params GetDateMinutesParams) {
+	var request GetDateMinutesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDateMinutes(ctx, request.(GetDateMinutesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDateMinutes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDateMinutesResponseObject); ok {
+		if err := validResponse.VisitGetDateMinutesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetLeaderboard operation middleware
 func (sh *strictHandler) GetLeaderboard(w http.ResponseWriter, r *http.Request, params GetLeaderboardParams) {
 	var request GetLeaderboardRequestObject
@@ -2370,6 +2676,39 @@ func (sh *strictHandler) GetPlayerSlots(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPlayerSlotsResponseObject); ok {
 		if err := validResponse.VisitGetPlayerSlotsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPlayerSlot operation middleware
+func (sh *strictHandler) SetPlayerSlot(w http.ResponseWriter, r *http.Request, slot int) {
+	var request SetPlayerSlotRequestObject
+
+	request.Slot = slot
+
+	var body SetPlayerSlotJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetPlayerSlot(ctx, request.(SetPlayerSlotRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPlayerSlot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPlayerSlotResponseObject); ok {
+		if err := validResponse.VisitSetPlayerSlotResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

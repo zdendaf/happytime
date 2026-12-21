@@ -120,6 +120,7 @@ type LastCatch struct {
 	LuckyMinute string
 	LocalDate   string
 	Score       int
+	CustomSlot  bool // osobní zachycení slotu s ručně zadaným časem: minuta se veřejně neukazuje
 }
 
 // PlayerSummary je veřejný souhrn hráče pro webovou stránku.
@@ -161,9 +162,9 @@ func (s *Store) PlayerSummaryByShareID(ctx context.Context, shareID string, nowM
 	}
 	var lc LastCatch
 	err = s.db.QueryRowContext(ctx,
-		`SELECT lucky_minute, local_date, score FROM catches
+		`SELECT lucky_minute, local_date, score, custom_slot FROM catches
 		 WHERE player_id = ? AND voided_at IS NULL ORDER BY received_at DESC, id DESC LIMIT 1`, playerID).
-		Scan(&lc.LuckyMinute, &lc.LocalDate, &lc.Score)
+		Scan(&lc.LuckyMinute, &lc.LocalDate, &lc.Score, &lc.CustomSlot)
 	switch {
 	case err == nil:
 		ps.Last = &lc

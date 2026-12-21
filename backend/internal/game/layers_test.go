@@ -123,6 +123,13 @@ func TestDayMultiplier(t *testing.T) {
 		{"2026-03-07", "", 1, ""},
 		{"2026-01-22", "22:01", 1, ""}, // 22:01 není šťastná minuta
 		{"2026-11-22", "22:11", 3, DayDateTimeMatch},
+		// SPEC-2.1: shoda i s tvarem MM:DD
+		{"2026-12-21", "21:12", 3, DayDateTimeMatch}, // DD:MM
+		{"2026-12-21", "12:21", 3, DayDateTimeMatch}, // MM:DD
+		{"2026-11-22", "11:22", 3, DayDateTimeMatch}, // MM:DD, 11:22 je šťastná minuta
+		{"2026-03-12", "12:03", 1, ""},               // 12:03 není šťastná minuta
+		{"2026-12-24", "12:24", 2, DayHoliday},       // 12:24 šťastná není, platí násobek dne
+		{"2026-12-24", "12:34", 2, DayHoliday},       // šťastná, ale s datem nesouvisí
 		{"neplatné", "", 1, ""},
 	}
 	for _, tt := range tests {
@@ -267,5 +274,139 @@ func TestSlotFormatting(t *testing.T) {
 	}
 	if _, ok := MinuteOfDay("24:00"); ok {
 		t.Fatal("24:00 není platná minuta")
+	}
+}
+
+func TestDateMinutes(t *testing.T) {
+	tests := []struct {
+		date string
+		want []string
+	}{
+		{"2026-12-21", []string{"21:12", "12:21"}},
+		{"2026-03-15", []string{"15:03", "03:15"}},
+		{"2026-01-01", []string{"01:01"}}, // DD = MM: jedna datová minuta
+		{"2026-12-12", []string{"12:12"}},
+		{"2026-11-11", []string{"11:11"}},
+		{"2026-12-23", []string{"23:12", "12:23"}}, // DD = 23 ještě platí
+		{"2026-12-24", []string{"12:24"}},          // DD > 23: jen MM:DD
+		{"2026-01-31", []string{"01:31"}},
+		{"2026-10-31", []string{"10:31"}},
+		{"2024-02-29", []string{"02:29"}}, // přestupný den
+		{"2026-02-28", []string{"02:28"}},
+		{"2026-09-30", []string{"09:30"}},
+		{"2026-01-09", []string{"09:01", "01:09"}},
+		{"neplatné", nil},
+		{"2026-02-30", nil},
+		{"2025-02-29", nil}, // nepřestupný rok
+		{"", nil},
+	}
+	for _, tt := range tests {
+		if got := DateMinutes(tt.date); !slices.Equal(got, tt.want) {
+			t.Errorf("DateMinutes(%q) = %v; want %v", tt.date, got, tt.want)
+		}
+	}
+}
+
+// Pro každý den roku (obyčejný i přestupný) jsou datové minuty 1 nebo 2, platné a bez duplicit.
+func TestDateMinutesEveryDayOfYear(t *testing.T) {
+	for _, year := range []int{2026, 2024} {
+		for d := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC); d.Year() == year; d = d.AddDate(0, 0, 1) {
+			date := d.Format("2006-01-02")
+			got := DateMinutes(date)
+			want := 2
+			if d.Day() > 23 || d.Day() == int(d.Month()) {
+				want = 1
+			}
+			if len(got) != want {
+				t.Fatalf("%s: %v, čekám %d minut", date, got, want)
+			}
+			for _, m := range got {
+				if _, ok := MinuteOfDay(m); !ok {
+					t.Fatalf("%s: neplatná minuta %q", date, m)
+				}
+				if !IsDateMinute(date, m) {
+					t.Fatalf("%s: IsDateMinute(%q) = false", date, m)
+				}
+			}
+		}
+	}
+	if IsDateMinute("2026-12-21", "21:13") || IsDateMinute("neplatné", "21:12") {
+		t.Error("IsDateMinute vrací true pro cizí minutu nebo neplatné datum")
+	}
+}
+
+func TestDateMinuteScore(t *testing.T) {
+	tests := []struct {
+		name, date string
+		usage      int
+		want       int
+	}{
+		{"obyčejný den", "2026-03-15", 10, 30},
+		{"obyčejný den, telefon ×2", "2026-03-15", 20, 60},
+		{"obyčejný den, telefon ×1,5", "2026-03-15", 15, 45},
+		{"šťastný den ×2", "2026-02-20", 10, 60}, // palindrom DDMM
+		{"svátek ×2", "2026-12-24", 10, 60},
+		{"DD = MM ×2 bez shody data a času", "2026-12-12", 10, 60},
+	}
+	for _, tt := range tests {
+		day, _ := DateDayMultiplier(tt.date)
+		if got := Total(DateBase, 1, day, 10, tt.usage); got != tt.want {
+			t.Errorf("%s: %d, čekám %d", tt.name, got, tt.want)
+		}
+	}
+	// datová minuta, která je šťastná, se počítá jako šťastná se shodou data a času ×3
+	day, reason := DayMultiplier("2026-12-21", "21:12")
+	if p, _ := Classify("21:12"); p != Palindrome || day != 3 || reason != DayDateTimeMatch {
+		t.Errorf("21:12 dne 21.12.: %v ×%d %s", p, day, reason)
+	}
+}
+
+func TestParseSlotTime(t *testing.T) {
+	tests := []struct {
+		in      string
+		sod     int
+		seconds bool
+		ok      bool
+	}{
+		{"07:42", 7*3600 + 42*60, false, true},
+		{"07:42:18", 7*3600 + 42*60 + 18, true, true},
+		{"23:59:59", 86399, true, true},
+		{"00:00", 0, false, true},
+		{"7:42", 0, false, false},
+		{"07:42:1", 0, false, false},
+		{"24:00", 0, false, false},
+		{"12:60", 0, false, false},
+		{"12:30:60", 0, false, false},
+		{"12.30", 0, false, false},
+		{"12:3a", 0, false, false},
+		{" 12:30", 0, false, false},
+		{"+2:30", 0, false, false},
+		{"", 0, false, false},
+		{"12:30:00:00", 0, false, false},
+	}
+	for _, tt := range tests {
+		sod, sec, ok := ParseSlotTime(tt.in)
+		if ok != tt.ok || (ok && (sod != tt.sod || sec != tt.seconds)) {
+			t.Errorf("ParseSlotTime(%q) = %d, %v, %v; want %d, %v, %v", tt.in, sod, sec, ok, tt.sod, tt.seconds, tt.ok)
+		}
+	}
+}
+
+func TestSlotMinuteAllowed(t *testing.T) {
+	tests := []struct {
+		minute string
+		want   bool
+	}{
+		{"06:00", false}, {"05:59", false}, {"00:00", false}, {"07:42", true}, {"23:59", true},
+		{"11:11", false}, {"12:34", false}, {"15:00", false}, {"21:12", false}, {"06:01", true},
+	}
+	for _, tt := range tests {
+		m, _ := MinuteOfDay(tt.minute)
+		if got := SlotMinuteAllowed(m); got != tt.want {
+			t.Errorf("SlotMinuteAllowed(%s) = %v; want %v", tt.minute, got, tt.want)
+		}
+	}
+	if SlotMinuteAllowed(-1) || SlotMinuteAllowed(24*60) {
+		t.Error("minuty mimo den musí být zakázané")
 	}
 }

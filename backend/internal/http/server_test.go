@@ -42,6 +42,7 @@ func newTestServerWithClock(t *testing.T, clock timesync.Clock) *httptest.Server
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := NewServer(st, clock, log, "https://example.test")
 	srv.draw = testDraw()
+	srv.drawSecond = testDrawSecond
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return ts
@@ -82,6 +83,9 @@ func TestTime(t *testing.T) {
 		t.Fatalf("serverTimeMs = %d, want %d", body.ServerTimeMs, want)
 	}
 }
+
+// testDrawSecond je deterministická sekunda u ručně zadaného času bez sekund.
+func testDrawSecond() int { return 42 }
 
 // testDraw losuje sloty deterministicky: dopoledne od 06:17, vždy jinou minutu, která není
 // šťastná ani obsazená. Náhodný slot by se jednou za čas trefil do minuty, kterou test klepe.

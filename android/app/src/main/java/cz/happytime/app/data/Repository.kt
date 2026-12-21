@@ -82,6 +82,17 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
     /** Nové vylosování jednoho slotu. */
     suspend fun reroll(slot: Int): Outcome<PlayerSlot> = call { api.rerollSlot(slot) }
 
+    /** Ruční nastavení času slotu (`time` je `HH:MM` nebo `HH:MM:SS`). */
+    suspend fun setSlot(slot: Int, time: String): Outcome<PlayerSlot> = call { api.setSlot(slot, SetSlotRequest(time)) }
+
+    /** Datové minuty lokálního data `YYYY-MM-DD`; drží se v paměti (pro dané datum jsou stálé). */
+    suspend fun dateMinutes(date: String): Outcome<DateMinutes> {
+        dateMinutesCache[date]?.let { return Outcome.Ok(it) }
+        val res = call { api.getDateMinutes(date) }
+        if (res is Outcome.Ok) dateMinutesCache[date] = res.value
+        return res
+    }
+
     /** Šťastné dny roku; výsledek se drží v paměti (seznam se mění nejvýš s nasazením serveru). */
     suspend fun luckyDays(year: Int): Outcome<List<LuckyDay>> {
         luckyDaysCache[year]?.let { return Outcome.Ok(it) }
@@ -98,6 +109,7 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
     }
 
     private val luckyDaysCache = mutableMapOf<Int, List<LuckyDay>>()
+    private val dateMinutesCache = mutableMapOf<String, DateMinutes>()
 
     private suspend fun callNoBody(block: suspend () -> retrofit2.Response<Unit>): Outcome<Unit> = try {
         val r = block()

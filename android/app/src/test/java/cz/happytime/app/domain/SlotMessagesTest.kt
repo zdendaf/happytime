@@ -1,8 +1,10 @@
 package cz.happytime.app.domain
 
+import cz.happytime.app.data.DateMinute
 import cz.happytime.app.data.LuckyDay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalTime
@@ -50,9 +52,47 @@ class SlotMessagesTest {
 
     @Test
     fun rerollInfoAndFailures() {
-        assertEquals("Dnes můžeš jedno číslo vylosovat znovu.", SlotMessages.rerollInfo(true))
-        assertEquals("Nové vylosování je dnes využito.", SlotMessages.rerollInfo(false))
-        assertEquals("Dnes už bylo nové číslo vylosováno, zkus to zítra.", SlotMessages.rerollFailure("reroll_limit"))
+        assertEquals(
+            "Dnes můžeš jedno číslo změnit: vylosovat nové, nebo nastavit vlastní čas.",
+            SlotMessages.rerollInfo(true),
+        )
+        assertEquals("Změna čísla dnes není k dispozici.", SlotMessages.rerollInfo(false))
+        assertEquals("Dnes už bylo číslo změněno, zkus to zítra.", SlotMessages.rerollFailure("reroll_limit"))
+    }
+
+    @Test
+    fun lineMarksCustomTime() {
+        assertEquals("07:42:18 ×1,8 (vlastní)", SlotMessages.line("07:42:18", 1.8, custom = true))
+        assertEquals("07:42:18 ×1,8", SlotMessages.line("07:42:18", 1.8, custom = false))
+    }
+
+    @Test
+    fun changeConfirmWarnsAboutLostMultiplierAndPublicity() {
+        val withLoss = SlotMessages.changeConfirm(1.8)
+        assertTrue(withLoss, withLoss.startsWith("Přijdeš o násobek ×1,8. "))
+        assertTrue(withLoss, withLoss.contains("vlastní čas"))
+        assertTrue(SlotMessages.changeConfirm(1.0).startsWith("Číslo lze dnes změnit jen jednou"))
+    }
+
+    @Test
+    fun changeFailuresAreCzech() {
+        assertTrue(SlotMessages.changeFailure("invalid_slot").contains("6:00 a 23:59"))
+        assertEquals("Dnes už bylo číslo změněno, zkus to zítra.", SlotMessages.changeFailure("reroll_limit"))
+        assertEquals("Příliš mnoho pokusů, zkus to za chvíli.", SlotMessages.changeFailure("rate_limited"))
+        assertEquals("Nepodařilo se spojit se serverem.", SlotMessages.changeFailure("network"))
+        assertEquals("Změna času se nepovedla.", SlotMessages.changeFailure("něco jiného"))
+        assertEquals(AccessMessages.message("account_banned"), SlotMessages.changeFailure("account_banned"))
+        assertEquals(AccessMessages.message("blocked"), SlotMessages.changeFailure("blocked"))
+    }
+
+    @Test
+    fun dateMinutesLineListsTodaysDateMinutes() {
+        assertEquals(
+            "Dnes také: 21:12, 12:21 (datum)",
+            SlotMessages.dateMinutesLine(listOf(DateMinute("21:12", "palindrome"), DateMinute("12:21", "palindrome"))),
+        )
+        assertEquals("Dnes také: 12:24 (datum)", SlotMessages.dateMinutesLine(listOf(DateMinute("12:24", "date"))))
+        assertNull(SlotMessages.dateMinutesLine(emptyList()))
     }
 
     @Test

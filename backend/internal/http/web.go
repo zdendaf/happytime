@@ -55,7 +55,7 @@ type historyRow struct {
 
 // slotRow je osobní číslo na stránce hráče.
 type slotRow struct {
-	Time string // „07:42:18“
+	Time string // „07:42:18“; u ručně nastaveného slotu „vlastní čas“ (čas se nezveřejňuje)
 	Mult string // „1,8“
 }
 
@@ -85,6 +85,7 @@ var patternLabels = map[game.Pattern]string{
 	game.Triple:     "Tři stejné číslice",
 	game.Round:      "Celá hodina",
 	game.Personal:   "Osobní číslo",
+	game.Date:       "Datum",
 }
 
 // formatMult formátuje násobek česky: 2 → „2“, 1,8 → „1,8“.
@@ -113,7 +114,14 @@ func historyRows(items []store.HistoryItem, loc *time.Location) []historyRow {
 		base := 0
 		if it.CatchKind == "personal" {
 			r.Title = it.LuckyMinute + " – " + patternLabels[game.Personal]
+			if it.CustomSlot { // SPEC-2.1.md §3.2: ani název, ani čas zachycení neprozradí zadanou minutu
+				r.Title = patternLabels[game.Personal] + " (vlastní čas)"
+				r.When = time.UnixMilli(it.AtMs).In(loc).Format("2. 1. 2006")
+			}
 			base = game.PersonalBase
+		} else if it.CatchKind == "date" {
+			r.Title = it.LuckyMinute + " – " + patternLabels[game.Date]
+			base = game.DateBase
 		} else if p, ok := game.Classify(it.LuckyMinute); ok {
 			r.Title = it.LuckyMinute + " – " + patternLabels[p]
 			base, _ = game.Score(p)
@@ -220,6 +228,9 @@ func (s *Server) GetPlayerPage(ctx context.Context, req api.GetPlayerPageRequest
 	}
 	if ps.Last != nil {
 		data.HasLast, data.LastMinute, data.LastDate, data.LastScore = true, ps.Last.LuckyMinute, ps.Last.LocalDate, ps.Last.Score
+		if ps.Last.CustomSlot {
+			data.LastMinute = "vlastní čas"
+		}
 	}
 	slots, err := s.store.Slots(ctx, ps.ID)
 	if err != nil {
@@ -228,8 +239,12 @@ func (s *Server) GetPlayerPage(ctx context.Context, req api.GetPlayerPageRequest
 	nowMs := s.clock.Now().UnixMilli()
 	for _, sl := range slots {
 		age := time.Duration(nowMs-sl.SinceMs) * time.Millisecond
+		clock := game.SlotClock(sl.SecondOfDay)
+		if sl.Custom {
+			clock = "vlastní čas" // SPEC-2.1.md §3.2: ručně zadaný čas může mít osobní význam
+		}
 		data.Slots = append(data.Slots, slotRow{
-			Time: game.SlotClock(sl.SecondOfDay),
+			Time: clock,
 			Mult: formatMult(float64(game.PersonalMultiplierTenths(age)) / 10),
 		})
 	}

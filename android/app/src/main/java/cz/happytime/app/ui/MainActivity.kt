@@ -57,13 +57,16 @@ import cz.happytime.app.HappyTimeApp
 import cz.happytime.app.data.CatchResult
 import cz.happytime.app.data.Outcome
 import cz.happytime.app.data.LinkCode
+import cz.happytime.app.data.DateMinute
 import cz.happytime.app.data.LuckyDay
+import cz.happytime.app.data.PlayerSlot
 import cz.happytime.app.data.PlayerSlots
 import cz.happytime.app.domain.AccessMessages
 import cz.happytime.app.domain.CatchMessages
 import cz.happytime.app.domain.LinkMessages
 import cz.happytime.app.domain.PatternLabel
 import cz.happytime.app.domain.SlotMessages
+import cz.happytime.app.domain.SlotTime
 import cz.happytime.app.usage.UsageReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -307,6 +310,7 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
         }
 
         LuckyDayBanner(app, resumeTick)
+        DateMinutesCard(app, resumeTick)
 
         GlassCard(Modifier.fillMaxWidth()) {
             Text("Všimni si šťastného času a klepni. Nápověda nebude.", color = Soft)
@@ -500,7 +504,23 @@ private fun LuckyDayBanner(app: HappyTimeApp, resumeTick: Int) {
     }
 }
 
-/** Karta „Moje čísla“: tři osobní čísla od serveru, jejich násobky a nové vylosování. */
+/** Řádek „Dnes také: 21:12, 12:21 (datum)“: datové minuty lokálního data zařízení podle serveru. */
+@Composable
+private fun DateMinutesCard(app: HappyTimeApp, resumeTick: Int) {
+    var minutes by remember { mutableStateOf<List<DateMinute>>(emptyList()) }
+    LaunchedEffect(resumeTick) {
+        val today = LocalDate.now().toString()
+        minutes = (app.repository.dateMinutes(today) as? Outcome.Ok)?.value?.minutes ?: emptyList()
+    }
+    SlotMessages.dateMinutesLine(minutes)?.let {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text(it, style = MaterialTheme.typography.titleMedium, color = Ink)
+            Text("Datum dne je také čas: klepni v něm jako v šťastné minutě.", style = MaterialTheme.typography.bodySmall, color = Soft)
+        }
+    }
+}
+
+/** Karta „Moje čísla“: tři osobní čísla (od serveru, nebo vlastní), jejich násobky, změna a nové vylosování. */
 @Composable
 private fun SlotsCard(app: HappyTimeApp, refreshKey: Int, onSignedOut: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -508,6 +528,7 @@ private fun SlotsCard(app: HappyTimeApp, refreshKey: Int, onSignedOut: () -> Uni
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmSlot by remember { mutableStateOf<Int?>(null) }
+    var editSlot by remember { mutableStateOf<Int?>(null) }
     var now by remember { mutableStateOf(LocalTime.now()) }
 
     LaunchedEffect(refreshKey) {
@@ -526,7 +547,8 @@ private fun SlotsCard(app: HappyTimeApp, refreshKey: Int, onSignedOut: () -> Uni
     GlassCard(Modifier.fillMaxWidth()) {
         Text("Moje čísla", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Tři náhodné časy od serveru. Klepni v takové minutě a dostaneš body navíc; čím déle číslo držíš, tím větší násobek.",
+            "Tři osobní časy: náhodné od serveru, nebo si je nastav sám. Klepni v takové minutě a dostaneš body navíc; " +
+                "čím déle číslo držíš, tím větší násobek. Změna násobek vynuluje.",
             style = MaterialTheme.typography.bodySmall,
             color = Soft,
         )
@@ -538,17 +560,40 @@ private fun SlotsCard(app: HappyTimeApp, refreshKey: Int, onSignedOut: () -> Uni
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(SlotMessages.line(sl.time, sl.multiplier), style = MaterialTheme.typography.titleMedium)
+                        Text(SlotMessages.line(sl.time, sl.multiplier, sl.custom), style = MaterialTheme.typography.titleMedium)
                         Text(SlotMessages.status(sl.claimedToday, sl.time, now), style = MaterialTheme.typography.bodySmall, color = Soft)
                     }
-                    OutlinedButton(enabled = d.rerollAvailable && !busy, onClick = { confirmSlot = sl.slot }) {
-                        Text("Vylosovat nové")
-                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(enabled = d.rerollAvailable && !busy, onClick = { editSlot = sl.slot }) { Text("Změnit") }
+                    OutlinedButton(enabled = d.rerollAvailable && !busy, onClick = { confirmSlot = sl.slot }) { Text("Vylosovat nové") }
                 }
             }
             Text(SlotMessages.rerollInfo(d.rerollAvailable), style = MaterialTheme.typography.bodySmall, color = Soft, modifier = Modifier.padding(top = 12.dp))
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+    }
+
+    val slotToEdit = editSlot
+    val editing = data?.slots?.firstOrNull { it.slot == slotToEdit }
+    if (slotToEdit != null && editing != null) {
+        EditSlotDialog(
+            slot = editing,
+            onDismiss = { editSlot = null },
+            onSubmit = { time ->
+                when (val r = app.repository.setSlot(slotToEdit, time)) {
+                    is Outcome.Ok -> {
+                        editSlot = null
+                        (app.repository.slots() as? Outcome.Ok)?.let { data = it.value }
+                        null
+                    }
+                    is Outcome.Fail -> {
+                        if (r.code == "unauthorized") onSignedOut()
+                        SlotMessages.changeFailure(r.code)
+                    }
+                }
+            },
+        )
     }
 
     val slotToReroll = confirmSlot
@@ -578,6 +623,64 @@ private fun SlotsCard(app: HappyTimeApp, refreshKey: Int, onSignedOut: () -> Uni
             dismissButton = { TextButton(onClick = { confirmSlot = null }) { Text("Zrušit") } },
         )
     }
+}
+
+/**
+ * Dialog ruční změny času slotu: hodiny, minuty a volitelné sekundy (bez nich sekundu vylosuje server).
+ * [onSubmit] vrací text chyby (dialog zůstane otevřený), nebo null při úspěchu.
+ */
+@Composable
+private fun EditSlotDialog(slot: PlayerSlot, onDismiss: () -> Unit, onSubmit: suspend (String) -> String?) {
+    val scope = rememberCoroutineScope()
+    val (h0, m0) = SlotTime.hourAndMinute(slot.time)
+    var hour by remember { mutableStateOf(h0) }
+    var minute by remember { mutableStateOf(m0) }
+    var second by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val numbers = KeyboardOptions(keyboardType = KeyboardType.Number)
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Změnit osobní číslo ${slot.slot}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(SlotMessages.changeConfirm(slot.multiplier), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = hour, onValueChange = { hour = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Hodiny") }, singleLine = true, keyboardOptions = numbers, modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = minute, onValueChange = { minute = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Minuty") }, singleLine = true, keyboardOptions = numbers, modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = second, onValueChange = { second = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Sekundy") }, singleLine = true, keyboardOptions = numbers, modifier = Modifier.weight(1f),
+                    )
+                }
+                Text("Sekundy jsou nepovinné, bez nich je vylosuje server.", style = MaterialTheme.typography.bodySmall, color = Soft)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                when (val t = SlotTime.build(hour, minute, second)) {
+                    is SlotTime.Result.Error -> error = t.message
+                    is SlotTime.Result.Ok -> {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            error = onSubmit(t.time)
+                            busy = false
+                        }
+                    }
+                }
+            }) { Text(if (busy) "…" else "Nastavit") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Zrušit") } },
+    )
 }
 
 @Composable

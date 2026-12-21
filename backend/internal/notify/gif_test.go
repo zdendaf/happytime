@@ -101,7 +101,7 @@ func TestGiphyUnknownPatternHasNoGIF(t *testing.T) {
 }
 
 func TestEveryPatternHasQueriesAndValidFallbacks(t *testing.T) {
-	for _, p := range []string{"repeating", "sequence", "palindrome", "pairs", "twin", "triple", "round", "personal"} {
+	for _, p := range []string{"repeating", "sequence", "palindrome", "pairs", "twin", "triple", "round", "personal", "date"} {
 		if len(gifQueries[p]) == 0 {
 			t.Errorf("%s: žádná hledaná slova", p)
 		}

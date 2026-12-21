@@ -15,6 +15,12 @@ const Personal Pattern = "personal"
 // PersonalBase je základ bodů za osobní minutu.
 const PersonalBase = 30
 
+// Date je hodnota `pattern` u zachycení datové minuty, která není šťastná (SPEC-2.1.md §2).
+const Date Pattern = "date"
+
+// DateBase je základ bodů za datovou minutu, která není šťastná.
+const DateBase = 30
+
 // --- Sekundy ---
 
 // SecondPattern je vzor šťastné sekundy HH:MM:SS (nad šesti číslicemi).
@@ -138,7 +144,7 @@ const (
 	DaySameDigits    DayReason = "same_digits"     // DD = MM
 	DayPalindrome    DayReason = "palindrome"      // DDMM je palindrom
 	DayHoliday       DayReason = "holiday"         // státní svátek, Štědrý den
-	DayDateTimeMatch DayReason = "date_time_match" // HH:MM šťastné minuty = DD:MM data
+	DayDateTimeMatch DayReason = "date_time_match" // HH:MM šťastné minuty = DD:MM nebo MM:DD data
 )
 
 // Násobky dne.
@@ -167,7 +173,8 @@ func DayMultiplier(date, minute string) (mult int, reason DayReason) {
 func dayMultiplier(d time.Time, minute string) (int, DayReason) {
 	day, month := d.Day(), int(d.Month())
 	if minute != "" {
-		if _, lucky := Classify(minute); lucky && minute == fmt.Sprintf("%02d:%02d", day, month) {
+		_, lucky := Classify(minute)
+		if lucky && (minute == fmt.Sprintf("%02d:%02d", day, month) || minute == fmt.Sprintf("%02d:%02d", month, day)) {
 			return DayMultiplierTimeMatch, DayDateTimeMatch
 		}
 	}
@@ -200,11 +207,47 @@ func LuckyDays(year int) []LuckyDay {
 	return out
 }
 
+// --- Datové minuty (SPEC-2.1.md §2) ---
+
+// DateMinutes vrací datové minuty lokálního data "YYYY-MM-DD": "DD:MM" (jen pro DD ≤ 23)
+// a "MM:DD" (vždy), bez duplicit, v tomto pořadí. Neplatné datum dává nil.
+func DateMinutes(date string) []string {
+	d, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return nil
+	}
+	day, month := d.Day(), int(d.Month())
+	var out []string
+	if day <= 23 {
+		out = append(out, fmt.Sprintf("%02d:%02d", day, month))
+	}
+	if md := fmt.Sprintf("%02d:%02d", month, day); len(out) == 0 || out[0] != md {
+		out = append(out, md)
+	}
+	return out
+}
+
+// IsDateMinute říká, zda je minuta "HH:MM" datovou minutou lokálního data "YYYY-MM-DD".
+func IsDateMinute(date, minute string) bool {
+	for _, m := range DateMinutes(date) {
+		if m == minute {
+			return true
+		}
+	}
+	return false
+}
+
+// DateDayMultiplier vrací násobek dne pro datovou minutu, která není šťastná. Shoda data
+// a času (×3) se na ni nevztahuje, ta platí jen pro šťastné minuty.
+func DateDayMultiplier(date string) (mult int, reason DayReason) {
+	return DayMultiplier(date, "")
+}
+
 // --- Osobní čísla (sloty) ---
 
 const (
 	SlotCount         = 3
-	slotFromMinute    = 6 * 60 // sloty se losují od 6:00:00 do 23:59:59
+	slotFromMinute    = 6 * 60 // sloty leží od 6:00:00 do 23:59:59
 	slotWeek          = 7 * 24 * time.Hour
 	personalMaxTenths = 30 // strop ×3,0
 )
@@ -248,6 +291,41 @@ func MinuteOfDay(minute string) (int, bool) {
 		return 0, false
 	}
 	return h*60 + m, true
+}
+
+// SlotMinuteAllowed říká, zda smí minuta dne (0–1439) být minutou slotu: leží v 6:00–23:59
+// a není šťastná.
+func SlotMinuteAllowed(minuteOfDay int) bool {
+	if minuteOfDay < slotFromMinute || minuteOfDay >= 24*60 {
+		return false
+	}
+	_, lucky := Classify(fmt.Sprintf("%02d:%02d", minuteOfDay/60, minuteOfDay%60))
+	return !lucky
+}
+
+// ParseSlotTime rozebere ručně zadaný čas slotu "HH:MM" nebo "HH:MM:SS" (přesně dvě číslice
+// v každé části). Bez sekund je hasSeconds false a secondOfDay je začátek minuty.
+func ParseSlotTime(s string) (secondOfDay int, hasSeconds, ok bool) {
+	layout := ""
+	switch len(s) {
+	case 5:
+		layout = "15:04"
+	case 8:
+		layout = "15:04:05"
+		hasSeconds = true
+	default:
+		return 0, false, false
+	}
+	for i := 0; i < len(s); i++ {
+		if (i%3 == 2) != (s[i] == ':') || (s[i] != ':' && (s[i] < '0' || s[i] > '9')) {
+			return 0, false, false
+		}
+	}
+	t, err := time.Parse(layout, s)
+	if err != nil {
+		return 0, false, false
+	}
+	return t.Hour()*3600 + t.Minute()*60 + t.Second(), hasSeconds, true
 }
 
 // DrawSlot rovnoměrně vylosuje sekundu dne slotu (6:00:00–23:59:59) v minutě, která není

@@ -22,7 +22,7 @@ const (
 // Catch je úspěšné zachycení, o kterém se píše na Discord.
 type Catch struct {
 	Nickname     string
-	Minute       string   // „11:11“
+	Minute       string   // „11:11“; prázdná u osobního čísla s ručně zadaným časem
 	PatternLabel string   // česky, např. „Samé stejné číslice“
 	Personal     bool     // osobní číslo hráče (náhodný slot od serveru)
 	Bonuses      []string // označení vrstev, např. „sekunda ×3“, „den ×2“
@@ -145,8 +145,11 @@ var markdownEscaper = strings.NewReplacer(
 func Message(c Catch) string {
 	var b strings.Builder
 	what, label := "Šťastná minuta", c.PatternLabel
-	if c.Personal {
+	switch {
+	case c.Personal:
 		what, label = "Osobní číslo", ""
+	case c.Pattern == "date":
+		what, label = "Datová minuta", "" // vzor „Datum“ by jen opakoval nadpis
 	}
 	if len(c.Bonuses) > 0 {
 		label = strings.Join(append([]string{label}, c.Bonuses...), ", ")
@@ -155,8 +158,12 @@ func Message(c Catch) string {
 	if label != "" {
 		label = " (" + label + ")"
 	}
-	fmt.Fprintf(&b, "🎉 %s **%s**%s: **%s** získává **%d b.**",
-		what, c.Minute, label, markdownEscaper.Replace(c.Nickname), c.Score)
+	minute := ""
+	if c.Minute != "" { // u osobního čísla s ručně zadaným časem se minuta nezveřejňuje
+		minute = " **" + c.Minute + "**"
+	}
+	fmt.Fprintf(&b, "🎉 %s%s%s: **%s** získává **%d b.**",
+		what, minute, label, markdownEscaper.Replace(c.Nickname), c.Score)
 	if c.PageURL != "" {
 		b.WriteString("\n" + c.PageURL)
 	}

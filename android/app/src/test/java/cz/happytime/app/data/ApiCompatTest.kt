@@ -66,4 +66,56 @@ class ApiCompatTest {
         val e = json.decodeFromString(ApiError.serializer(), """{"code":"reroll_limit","message":"x"}""")
         assertEquals("reroll_limit", e.code)
     }
+
+    @Test
+    fun oldServerSlotWithoutCustomDecodesAsRandom() {
+        val s = json.decodeFromString(
+            PlayerSlot.serializer(),
+            """{"slot":1,"time":"07:42:18","sinceMs":5,"multiplier":1.3,"claimedToday":false}""",
+        )
+        assertEquals(false, s.custom)
+        val c = json.decodeFromString(
+            PlayerSlot.serializer(),
+            """{"slot":2,"time":"08:05:00","sinceMs":5,"multiplier":1,"claimedToday":true,"custom":true}""",
+        )
+        assertEquals(true, c.custom)
+    }
+
+    @Test
+    fun dateCatchAndUnknownPatternDecode() {
+        val r = json.decodeFromString(
+            CatchResult.serializer(),
+            """{"score":60,"baseScore":30,"usageMultiplier":1,"luckyMinute":"12:24","pattern":"date","localDate":"2026-12-24",
+               "receivedAtMs":1,"secondsMultiplier":1,"exactSecond":"12:24:30","dayMultiplier":2,"dayReason":"holiday",
+               "personalMultiplier":null,"slot":null}""",
+        )
+        assertEquals("date", r.pattern)
+        assertEquals(2.0, r.dayMultiplier, 0.0)
+        assertNull(r.slot)
+    }
+
+    @Test
+    fun dateMinutesDecode() {
+        val d = json.decodeFromString(
+            DateMinutes.serializer(),
+            """{"date":"2026-12-21","minutes":[{"time":"21:12","pattern":"palindrome"},{"time":"12:21","pattern":"palindrome","x":1}]}""",
+        )
+        assertEquals(listOf("21:12", "12:21"), d.minutes.map { it.time })
+        val one = json.decodeFromString(
+            DateMinutes.serializer(),
+            """{"date":"2026-12-24","minutes":[{"time":"12:24","pattern":"date"}]}""",
+        )
+        assertEquals("date", one.minutes.single().pattern)
+    }
+
+    @Test
+    fun setSlotRequestEncodesOnlyTime() {
+        assertEquals("""{"time":"07:42"}""", json.encodeToString(SetSlotRequest.serializer(), SetSlotRequest("07:42")))
+    }
+
+    @Test
+    fun invalidSlotErrorDecodes() {
+        val e = json.decodeFromString(ApiError.serializer(), """{"code":"invalid_slot","message":"x"}""")
+        assertEquals("invalid_slot", e.code)
+    }
 }

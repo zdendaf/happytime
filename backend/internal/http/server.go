@@ -22,9 +22,10 @@ type Server struct {
 
 	publicURL       string
 	draw            store.DrawFunc // losování slotů; v testech deterministické
+	drawSecond      func() int     // sekunda 0–59 u ručně zadaného času bez sekund; v testech deterministická
 	catchLimiter    *rateLimiter
 	linkCodeLimiter *rateLimiter    // žádosti o propojovací kód (per hráč)
-	actionLimiter   *rateLimiter    // nové vylosování slotu a smazání účtu (per hráč)
+	actionLimiter   *rateLimiter    // nové vylosování a ruční nastavení slotu, smazání účtu (per hráč)
 	linkFails       *failLimiter    // neplatné kódy (per IP a globálně)
 	backdrop        nethttp.Handler // pozadí webu (/bg.jpg); nil = web bez fotky
 	notifier        CatchNotifier   // oznámení o zachycení (Discord); nil = nic se neposílá
@@ -45,7 +46,7 @@ func (s *Server) WithNotifier(n CatchNotifier) *Server {
 var _ api.StrictServerInterface = (*Server)(nil)
 
 func NewServer(st *store.Store, clock timesync.Clock, log *slog.Logger, publicURL string) *Server {
-	return &Server{store: st, clock: clock, log: log, publicURL: publicURL, draw: drawSlot, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow),
+	return &Server{store: st, clock: clock, log: log, publicURL: publicURL, draw: drawSlot, drawSecond: drawSecond, catchLimiter: newRateLimiter(catchRateLimit, catchRateWindow),
 		linkCodeLimiter: newRateLimiter(linkCodeRequests, time.Minute), actionLimiter: newRateLimiter(actionRateLimit, actionRateWindow), linkFails: newFailLimiter(linkFailWindow)}
 }
 

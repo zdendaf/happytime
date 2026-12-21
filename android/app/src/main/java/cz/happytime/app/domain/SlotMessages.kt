@@ -8,8 +8,9 @@ import java.time.format.DateTimeParseException
 object SlotMessages {
     private const val DAY_SEC = 24 * 3600
 
-    /** „07:42:18 ×1,8“. */
-    fun line(time: String, multiplier: Double): String = "$time ${CatchMessages.factor(multiplier)}"
+    /** „07:42:18 ×1,8“; u ručně nastaveného času „07:42:18 ×1,8 (vlastní)“. */
+    fun line(time: String, multiplier: Double, custom: Boolean = false): String =
+        "$time ${CatchMessages.factor(multiplier)}" + if (custom) " (vlastní)" else ""
 
     /** Za kolik sekund nastane čas slotu příště (1 až 86 400; právě nastalý čas se počítá na zítřek). */
     fun secondsUntilNext(time: String, now: LocalTime): Int {
@@ -41,11 +42,33 @@ object SlotMessages {
         (if (multiplier > 1.0) "Přijdeš o násobek ${CatchMessages.factor(multiplier)}. " else "") +
             "Nové číslo lze dnes vylosovat jen jednou. Pokračovat?"
 
+    /** Potvrzení ruční změny času: kolik hráč ztratí a co se nezveřejňuje. */
+    fun changeConfirm(multiplier: Double): String =
+        (if (multiplier > 1.0) "Přijdeš o násobek ${CatchMessages.factor(multiplier)}. " else "") +
+            "Číslo lze dnes změnit jen jednou (nové vylosování se počítá také). " +
+            "Zadej jen čas dne a nevol čas s osobním významem: ručně zadaný čas se nezveřejňuje, " +
+            "na veřejné stránce se zobrazí jako „vlastní čas“."
+
+    /** Stav změny čísla: sdílená jedna změna za den (nové vylosování i ruční nastavení). */
     fun rerollInfo(available: Boolean): String =
-        if (available) "Dnes můžeš jedno číslo vylosovat znovu." else "Nové vylosování je dnes využito."
+        if (available) "Dnes můžeš jedno číslo změnit: vylosovat nové, nebo nastavit vlastní čas." else "Změna čísla dnes není k dispozici."
+
+    /** Chyba ruční změny času (`PUT /v1/players/me/slots/{slot}`). */
+    fun changeFailure(code: String): String = AccessMessages.message(code) ?: when (code) {
+        "invalid_slot" -> "Tenhle čas nejde nastavit. Musí být mezi 6:00 a 23:59, nesmí být šťastná minuta " +
+            "ani minuta jiného čísla nebo minuta, kterou jsi dnes zachytil, a nesmí být stejný jako dosavadní."
+        "reroll_limit" -> "Dnes už bylo číslo změněno, zkus to zítra."
+        "rate_limited" -> "Příliš mnoho pokusů, zkus to za chvíli."
+        "network" -> "Nepodařilo se spojit se serverem."
+        else -> "Změna času se nepovedla."
+    }
+
+    /** Řádek datových minut dne, např. „Dnes také: 21:12, 12:21 (datum)“; null, pokud žádné nejsou. */
+    fun dateMinutesLine(minutes: List<cz.happytime.app.data.DateMinute>): String? =
+        if (minutes.isEmpty()) null else "Dnes také: " + minutes.joinToString(", ") { it.time } + " (datum)"
 
     fun rerollFailure(code: String): String = AccessMessages.message(code) ?: when (code) {
-        "reroll_limit" -> "Dnes už bylo nové číslo vylosováno, zkus to zítra."
+        "reroll_limit" -> "Dnes už bylo číslo změněno, zkus to zítra."
         "rate_limited" -> "Příliš mnoho pokusů, zkus to za chvíli."
         "network" -> "Nepodařilo se spojit se serverem."
         else -> "Nové vylosování se nepovedlo."

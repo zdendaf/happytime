@@ -109,6 +109,8 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		SecondsMult:  float64(best.secMult),
 		DayMult:      float64(best.dayMult),
 		PersonalMult: best.personalMult(),
+		DateMinute:   best.pattern == game.Date,
+		CustomSlot:   best.customSlot,
 	})
 	if errors.Is(err, store.ErrAlreadyCaught) {
 		return api.CreateCatch409JSONResponse{Code: api.AlreadyCaught, Message: "already caught today"}, nil
@@ -120,7 +122,7 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 	if s.notifier != nil {
 		s.notifier.Notify(notify.Catch{
 			Nickname:     player.Nickname,
-			Minute:       best.minute,
+			Minute:       publicMinute(*best),
 			PatternLabel: patternLabels[best.pattern],
 			Personal:     best.slot != nil,
 			Bonuses:      best.bonuses(),
@@ -165,6 +167,7 @@ type catchOption struct {
 	dayMult      int
 	dayReason    game.DayReason
 	slot         *int // osobní minuta; nil u šťastné
+	customSlot   bool // slot s ručně zadaným časem (čas se veřejně neukazuje)
 	personalTens int  // osobní násobek v desetinách (10 u šťastné minuty)
 	usageTenths  int
 	total        int
@@ -177,6 +180,14 @@ func (o catchOption) personalMult() *float64 {
 	}
 	f := float64(o.personalTens) / 10
 	return &f
+}
+
+// publicMinute vrací minutu pro veřejné oznámení; u slotu s ručně zadaným časem prázdnou.
+func publicMinute(o catchOption) string {
+	if o.customSlot {
+		return ""
+	}
+	return o.minute
 }
 
 // bonuses vrací označení vrstev pro oznámení (jen násobky nad ×1).
@@ -194,7 +205,8 @@ func (o catchOption) bonuses() []string {
 	return out
 }
 
-// evaluateCandidate vyhodnotí minutu kandidáta: šťastná minuta, osobní minuta slotu, nebo nic.
+// evaluateCandidate vyhodnotí minutu kandidáta. Přednost: šťastná minuta > osobní minuta slotu
+// > datová minuta (SPEC-2.1.md §2.2); jinak nic.
 // sec je určená sekunda od začátku minuty kandidáta (0–64).
 func evaluateCandidate(c timesync.Candidate, sec int, slots []store.Slot, now time.Time, usage *int) (catchOption, bool, error) {
 	usageTenths, err := game.UsageMultiplierTenths(usage)
@@ -219,10 +231,16 @@ func evaluateCandidate(c timesync.Candidate, sec int, slots []store.Slot, now ti
 			continue
 		}
 		n := sl.Slot
-		o.pattern, o.base, o.slot = game.Personal, game.PersonalBase, &n
+		o.pattern, o.base, o.slot, o.customSlot = game.Personal, game.PersonalBase, &n, sl.Custom
 		o.personalTens = game.PersonalMultiplierTenths(time.Duration(now.UnixMilli()-sl.SinceMs) * time.Millisecond)
 		o.secMult = game.PersonalSecondsMultiplier(sl.SecondOfDay%60, sec)
 		o.total = game.Total(o.base, o.secMult, dayMult, o.personalTens, usageTenths)
+		return o, true, nil
+	}
+	if game.IsDateMinute(c.Date, c.Minute) {
+		dayMult, dayReason = game.DateDayMultiplier(c.Date)
+		o.pattern, o.base, o.dayMult, o.dayReason, o.secMult = game.Date, game.DateBase, dayMult, dayReason, 1
+		o.total = game.Total(o.base, 1, dayMult, 10, usageTenths)
 		return o, true, nil
 	}
 	return catchOption{}, false, nil

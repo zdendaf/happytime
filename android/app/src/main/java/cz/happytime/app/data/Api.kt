@@ -48,7 +48,7 @@ data class CatchResult(
     val localDate: String,
     val receivedAtMs: Long,
     // Vrstvy 2.0 (aditivní, starý server je neposílá). `pattern` je text: kromě vzorů
-    // minut může být i "personal" (osobní číslo).
+    // minut může být i "personal" (osobní číslo) nebo "date" (datová minuta).
     val secondsMultiplier: Double = 1.0,
     val exactSecond: String? = null,
     val dayMultiplier: Double = 1.0,
@@ -57,7 +57,7 @@ data class CatchResult(
     val slot: Int? = null,
 )
 
-/** Osobní číslo hráče: náhodný čas `HH:MM:SS` od serveru (místní čas hráče). */
+/** Osobní číslo hráče: čas `HH:MM:SS` (místní čas hráče), náhodný od serveru, nebo [custom] zadaný hráčem. */
 @Serializable
 data class PlayerSlot(
     val slot: Int,
@@ -65,7 +65,20 @@ data class PlayerSlot(
     val sinceMs: Long,
     val multiplier: Double,
     val claimedToday: Boolean,
+    /** Čas nastavil hráč ručně (starý server pole neposílá). */
+    val custom: Boolean = false,
 )
+
+/** Tělo `PUT /v1/players/me/slots/{slot}`: čas dne `HH:MM` nebo `HH:MM:SS`, nic jiného. */
+@Serializable
+data class SetSlotRequest(val time: String)
+
+/** Datová minuta dne; `pattern` je `date`, nebo vzor šťastné minuty (text, ne uzavřený výčet). */
+@Serializable
+data class DateMinute(val time: String, val pattern: String)
+
+@Serializable
+data class DateMinutes(val date: String, val minutes: List<DateMinute>)
 
 @Serializable
 data class PlayerSlots(val slots: List<PlayerSlot>, val rerollAvailable: Boolean)
@@ -119,6 +132,14 @@ interface HappyTimeApi {
     /** Nové vylosování slotu (jedno za lokální den; jinak 429 `reroll_limit`). */
     @POST("v1/players/me/slots/{slot}/reroll")
     suspend fun rerollSlot(@Path("slot") slot: Int): Response<PlayerSlot>
+
+    /** Ruční nastavení času slotu (jedna změna za lokální den, sdílená s novým vylosováním). */
+    @PUT("v1/players/me/slots/{slot}")
+    suspend fun setSlot(@Path("slot") slot: Int, @Body body: SetSlotRequest): Response<PlayerSlot>
+
+    /** Datové minuty dne (`date` je `YYYY-MM-DD`; veřejné, cachovatelné). */
+    @GET("v1/date-minutes")
+    suspend fun getDateMinutes(@Query("date") date: String): Response<DateMinutes>
 
     /** Šťastné dny roku (veřejné, cachovatelné). */
     @GET("v1/lucky-days")

@@ -28,14 +28,23 @@ type NewCatch struct {
 	SecondsMult  float64
 	DayMult      float64
 	PersonalMult *float64
+
+	// CustomSlot: osobní minuta slotu s časem zadaným hráčem; veřejně se její minuta neukazuje.
+	CustomSlot bool
+
+	// Datová minuta (SPEC-2.1.md §2), která není šťastná (kind = 'date').
+	DateMinute bool
 }
 
 // CreateCatch uloží zachycení; při duplicitě vrací ErrAlreadyCaught. Slot, který hráč
 // dnes už zachytil, nelze zachytit znovu ani po novém vylosování.
 func (s *Store) CreateCatch(ctx context.Context, c NewCatch) error {
 	kind := "lucky"
-	if c.Slot != nil {
+	switch {
+	case c.Slot != nil:
 		kind = "personal"
+	case c.DateMinute:
+		kind = "date"
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -56,10 +65,10 @@ func (s *Store) CreateCatch(ctx context.Context, c NewCatch) error {
 	}
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO catches (player_id, lucky_minute, local_date, received_at, usage_minutes, score,
-		                      kind, slot, exact_second, seconds_mult, day_mult, personal_mult)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                      kind, slot, exact_second, seconds_mult, day_mult, personal_mult, custom_slot)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.PlayerID, c.LuckyMinute, c.LocalDate, c.ReceivedAtMs, c.UsageMinutes, c.Score,
-		kind, c.Slot, c.ExactSecond, c.SecondsMult, c.DayMult, c.PersonalMult)
+		kind, c.Slot, c.ExactSecond, c.SecondsMult, c.DayMult, c.PersonalMult, c.CustomSlot)
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE &&

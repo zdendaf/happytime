@@ -38,6 +38,8 @@ class AccessMessagesTest {
         assertEquals(banned, SlotMessages.rerollFailure("account_banned"))
         assertEquals(AccessMessages.message("blocked"), LinkMessages.failure("blocked", null))
         assertEquals(AccessMessages.message("blocked"), SlotMessages.rerollFailure("blocked"))
+        assertEquals(banned, SlotMessages.changeFailure("account_banned"))
+        assertEquals(AccessMessages.message("blocked"), SlotMessages.changeFailure("blocked"))
         // dosavadní texty se nezměnily
         assertEquals("Propojení se nepovedlo.", LinkMessages.failure("něco jiného", null))
         assertEquals("Nové vylosování se nepovedlo.", SlotMessages.rerollFailure("něco jiného"))

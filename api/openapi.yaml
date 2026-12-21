@@ -175,6 +175,51 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
 
+  /v1/players/me/slots/{slot}:
+    put:
+      tags: [players]
+      operationId: setPlayerSlot
+      summary: Ruční nastavení osobního čísla
+      description: |
+        Hráč nastaví čas slotu: `HH:MM` nebo `HH:MM:SS` (zadává se jen čas dne, nic jiného).
+        Bez sekund server sekundu 0–59 vylosuje. Čas musí ležet v 6:00–23:59, minuta nesmí být
+        šťastná, nesmí se shodovat s minutou jiného slotu hráče ani s minutou, kterou hráč dnes
+        zachytil (jinak 400 `invalid_slot`). Stejný čas, jaký slot už má, je také 400 `invalid_slot`.
+        Změna vynuluje stáří slotu. Limit: jedna změna za lokální den pro celého hráče, sdílený
+        s novým vylosováním (jinak 429 `reroll_limit`). Limit 5 požadavků za minutu na hráče
+        (429 `rate_limited`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPlayerSlotRequest"
+      responses:
+        "200":
+          description: Slot s novým časem
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerSlot"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+
   /v1/players/me/slots/{slot}/reroll:
     post:
       tags: [players]
@@ -238,6 +283,38 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/LuckyDay"
+        "400":
+          $ref: "#/components/responses/Error"
+
+  /v1/date-minutes:
+    get:
+      tags: [game]
+      operationId: getDateMinutes
+      security: []
+      summary: Datové minuty dne
+      description: |
+        Datum dne je čas: pro datum `DD.MM.` jsou datovými minutami `DD:MM` (jen pro `DD ≤ 23`)
+        a `MM:DD`. Je-li datová minuta zároveň šťastná, `pattern` je její vzor (např. `palindrome`),
+        jinak `date` (zachycení za 30 b. × násobek dne). Povinné `date` je platné datum z let 1970–2200
+        (jinak 400). Odpověď je cachovatelná.
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Datové minuty
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DateMinutes"
         "400":
           $ref: "#/components/responses/Error"
 
@@ -496,6 +573,7 @@ components:
             - not_lucky_minute
             - rate_limited
             - reroll_limit
+            - invalid_slot
             - unavailable
             - account_banned
             - blocked
@@ -629,6 +707,7 @@ components:
           description: |
             Body za zachycení = round(baseScore × secondsMultiplier × dayMultiplier × usageMultiplier);
             u osobní minuty round(baseScore × personalMultiplier × secondsMultiplier × dayMultiplier × usageMultiplier).
+            u datové minuty (`pattern = date`) round(30 × dayMultiplier × usageMultiplier).
             Zaokrouhluje se jednou na konci.
         baseScore:
           type: integer
@@ -648,9 +727,9 @@ components:
             Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
             repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
             pairs (11:22; 50), twin (13:13; 40), triple (20:22; 30), round (15:00; 20),
-            personal (osobní číslo hráče, základ 30 b.). Klient hodnotu bere jako text:
-            časem mohou přibýt další.
-          enum: [repeating, sequence, palindrome, pairs, twin, triple, round, personal]
+            personal (osobní číslo hráče, základ 30 b.), date (datová minuta, která není šťastná,
+            základ 30 b.). Klient hodnotu bere jako text: časem mohou přibýt další.
+          enum: [repeating, sequence, palindrome, pairs, twin, triple, round, personal, date]
         secondsMultiplier:
           type: number
           format: float
@@ -666,7 +745,7 @@ components:
         dayReason:
           type: string
           nullable: true
-          description: "`same_digits`, `palindrome`, `holiday` nebo `date_time_match`; chybí při násobku 1."
+          description: "`same_digits`, `palindrome`, `holiday` nebo `date_time_match` (šťastná minuta = `DD:MM` nebo `MM:DD` data); chybí při násobku 1."
         personalMultiplier:
           type: number
           format: float
@@ -758,7 +837,7 @@ components:
 
     PlayerSlot:
       type: object
-      required: [slot, time, sinceMs, multiplier, claimedToday]
+      required: [slot, time, sinceMs, multiplier, claimedToday, custom]
       properties:
         slot:
           type: integer
@@ -779,6 +858,45 @@ components:
         claimedToday:
           type: boolean
           description: Zda byl slot dnes (v lokálním dni hráče) už zachycen.
+        custom:
+          type: boolean
+          description: Zda čas slotu nastavil hráč ručně (`true`), nebo ho vylosoval server (`false`).
+
+    SetPlayerSlotRequest:
+      type: object
+      required: [time]
+      properties:
+        time:
+          type: string
+          example: "07:42"
+          description: Čas dne `HH:MM` nebo `HH:MM:SS` v místním čase hráče. Bez sekund se sekunda vylosuje.
+
+    DateMinute:
+      type: object
+      required: [time, pattern]
+      properties:
+        time:
+          type: string
+          example: "21:12"
+          description: Datová minuta `HH:MM`.
+        pattern:
+          type: string
+          description: |
+            `date`, pokud minuta není šťastná; jinak vzor šťastné minuty (`palindrome`, `repeating`, …).
+            Klient hodnotu bere jako text.
+
+    DateMinutes:
+      type: object
+      required: [date, minutes]
+      properties:
+        date:
+          type: string
+          format: date
+        minutes:
+          type: array
+          description: 1 nebo 2 datové minuty dne (`DD:MM` jen pro `DD ≤ 23`, a `MM:DD`).
+          items:
+            $ref: "#/components/schemas/DateMinute"
 
     PlayerSlots:
       type: object

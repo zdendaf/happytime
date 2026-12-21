@@ -70,6 +70,14 @@ class CatchMessagesTest {
     }
 
     @Test
+    fun datePointsShowBaseDayAndPhone() {
+        // datová minuta: základ 30 × den × telefon
+        assertEquals("+30 b.", CatchMessages.points(30, 1.0, 30, dayMultiplier = 1.0))
+        assertEquals("30 b. × den 2 = 60 b.", CatchMessages.points(30, 1.0, 60, dayMultiplier = 2.0))
+        assertEquals("30 b. × den 2 × telefon 1,5 = 90 b.", CatchMessages.points(30, 1.5, 90, dayMultiplier = 2.0))
+    }
+
+    @Test
     fun factorDropsTrailingZero() {
         assertEquals("×1,8", CatchMessages.factor(1.8))
         assertEquals("×2", CatchMessages.factor(2.0))

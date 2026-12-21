@@ -35,6 +35,20 @@ func TestMessageLayers(t *testing.T) {
 	}
 }
 
+func TestMessageCustomSlotHidesMinute(t *testing.T) {
+	got := Message(Catch{Nickname: "Eva", Personal: true, Bonuses: []string{"osobní ×1,8"}, Score: 54})
+	if want := "🎉 Osobní číslo (osobní ×1,8): **Eva** získává **54 b.**"; got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestMessageDatePattern(t *testing.T) {
+	got := Message(Catch{Nickname: "Eva", Minute: "15:03", PatternLabel: "Datum", Bonuses: []string{"den ×2"}, Score: 60, Pattern: "date"})
+	if want := "🎉 Datová minuta **15:03** (den ×2): **Eva** získává **60 b.**"; got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
 func TestValidateWebhookURL(t *testing.T) {
 	ok := []string{
 		"https://discord.com/api/webhooks/1/abc",

@@ -32,6 +32,7 @@ func newEnvServer(t *testing.T, clock timesync.Clock) *envServer {
 	t.Cleanup(func() { st.Close() })
 	srv := NewServer(st, clock, slog.New(slog.NewTextHandler(io.Discard, nil)), "https://example.test")
 	srv.draw = testDraw()
+	srv.drawSecond = testDrawSecond
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return &envServer{Server: ts, srv: srv, st: st}

@@ -39,6 +39,7 @@ var gifQueries = map[string][]string{
 	"triple":     {"hat trick", "three"},
 	"round":      {"clock", "on time"},
 	"personal":   {"lucky charm", "good luck"},
+	"date":       {"calendar", "time flies"},
 }
 
 // fallbackGIFs jsou ručně vybrané GIFy (hostované na Giphy), které se použijí,
@@ -52,6 +53,7 @@ var fallbackGIFs = map[string][]string{
 	"triple":     {giphyMedia("QtvaQgkDUxj0hRXvsa"), giphyMedia("W211dbkUwtEjEZ9oAb")},
 	"round":      {giphyMedia("kbGuEmD7AYhqM"), giphyMedia("BN2IEmYKDuA9FHXIaU")},
 	"personal":   {giphyMedia("3orieXPC47dgvZKEXm"), giphyMedia("4LTzxPxjaGLjWXfM0l")},
+	"date":       {giphyMedia("kbGuEmD7AYhqM"), giphyMedia("BN2IEmYKDuA9FHXIaU")}, // zatím hodiny jako u "round"
 }
 
 func giphyMedia(id string) string { return "https://media.giphy.com/media/" + id + "/giphy.gif" }
