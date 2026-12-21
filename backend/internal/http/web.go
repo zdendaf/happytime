@@ -61,17 +61,20 @@ type slotRow struct {
 
 type playerPage struct {
 	pageMeta
-	Slots      []slotRow
-	Nickname   string
-	TotalScore int
-	Catches    int
-	HasLast    bool
-	LastMinute string
-	LastDate   string
-	LastScore  int
-	History    []historyRow
-	MoreOlder  bool
-	HistoryMax int
+	Slots       []slotRow
+	Nickname    string
+	TotalScore  int
+	Catches     int
+	WeekScore   int // body za posledních 7 dnů (SPEC-2.3.md)
+	WeekCatches int
+	WeekRank    int // 0 = bez zachycení v okně, v týdenním žebříčku není
+	HasLast     bool
+	LastMinute  string
+	LastDate    string
+	LastScore   int
+	History     []historyRow
+	MoreOlder   bool
+	HistoryMax  int
 }
 
 const historyLimit = 1000
@@ -186,13 +189,15 @@ func render(name string, data any) ([]byte, error) {
 func htmlBody(b []byte) (io.Reader, int64) { return bytes.NewReader(b), int64(len(b)) }
 
 func (s *Server) GetLeaderboardPage(ctx context.Context, _ api.GetLeaderboardPageRequestObject) (api.GetLeaderboardPageResponseObject, error) {
-	rows, err := s.store.Leaderboard(ctx, nil, s.clock.Now().UnixMilli(), webLeaderboardSize, 0)
+	now := s.clock.Now()
+	since := now.Add(-game.LeaderboardWindow).UnixMilli()
+	rows, err := s.store.Leaderboard(ctx, &since, now.UnixMilli(), webLeaderboardSize, 0)
 	if err != nil {
 		return nil, err
 	}
 	data := leaderboardPage{pageMeta: s.meta(
 		"Happytime – žebříček",
-		"Chyť šťastnou minutu, odlož telefon a získej body. Podívej se, kdo vede.",
+		"Chyť šťastnou minutu, odlož telefon a získej body. Podívej se, kdo vede tento týden.",
 		"/")}
 	for i, r := range rows {
 		data.Items = append(data.Items, leaderboardRow{i + 1, r.Nickname, r.ShareID, r.Score, r.Catches})
@@ -216,21 +221,29 @@ func (s *Server) GetPlayerPage(ctx context.Context, req api.GetPlayerPageRequest
 		return api.GetPlayerPage404TexthtmlResponse{Body: body, ContentLength: n}, nil
 	}
 
-	ps, err := s.store.PlayerSummaryByShareID(ctx, req.ShareId, s.clock.Now().UnixMilli())
+	now := s.clock.Now()
+	ps, err := s.store.PlayerSummaryByShareID(ctx, req.ShareId, now.UnixMilli())
 	if err == store.ErrNotFound {
 		return notFound()
 	}
 	if err != nil {
 		return nil, err
 	}
+	week, err := s.store.PlayerWindowStats(ctx, ps.ID, now.Add(-game.LeaderboardWindow).UnixMilli(), now.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
 	data := playerPage{
 		pageMeta: s.meta(
 			ps.Nickname+" – Happytime",
-			fmt.Sprintf("%s má %d b. za %d zachycených šťastných minut. Dokážeš ho porazit?", ps.Nickname, ps.TotalScore, ps.Catches),
+			fmt.Sprintf("%s má %d b. za posledních 7 dnů (celkem %d b.). Dokážeš ho porazit?", ps.Nickname, week.Score, ps.TotalScore),
 			"/p/"+url.PathEscape(ps.ShareID)),
-		Nickname:   ps.Nickname,
-		TotalScore: ps.TotalScore,
-		Catches:    ps.Catches,
+		Nickname:    ps.Nickname,
+		TotalScore:  ps.TotalScore,
+		Catches:     ps.Catches,
+		WeekScore:   week.Score,
+		WeekCatches: week.Catches,
+		WeekRank:    week.Rank,
 	}
 	if ps.Last != nil {
 		data.HasLast, data.LastMinute, data.LastDate, data.LastScore = true, ps.Last.LuckyMinute, ps.Last.LocalDate, ps.Last.Score

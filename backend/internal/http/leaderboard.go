@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/zdendaf/happytime/backend/internal/api"
+	"github.com/zdendaf/happytime/backend/internal/game"
 )
 
 const (
@@ -13,7 +14,7 @@ const (
 )
 
 // GetLeaderboard vrací žebříček. Období day/week jsou klouzavá okna
-// (posledních 24 h / 7 dní) podle serverového received_at.
+// (posledních 24 h / game.LeaderboardWindow) podle serverového received_at.
 func (s *Server) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequestObject) (api.GetLeaderboardResponseObject, error) {
 	period := api.LeaderboardPeriod("all")
 	if req.Params.Period != nil {
@@ -34,7 +35,7 @@ func (s *Server) GetLeaderboard(ctx context.Context, req api.GetLeaderboardReque
 		v := s.clock.Now().Add(-24 * time.Hour).UnixMilli()
 		since = &v
 	case "week":
-		v := s.clock.Now().Add(-7 * 24 * time.Hour).UnixMilli()
+		v := s.clock.Now().Add(-game.LeaderboardWindow).UnixMilli()
 		since = &v
 	default:
 		return badLeaderboard("period must be one of all, week, day"), nil

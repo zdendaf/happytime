@@ -2,8 +2,10 @@
 <a class="back" href="/">← Žebříček</a>
 <section class="card pad">
 <h1 style="margin:0;font-weight:600">{{.Nickname}}</h1>
-<p class="big">{{.TotalScore}} <small>b.</small></p>
-<p>Zachycení: {{.Catches}}</p>
+<p class="big">{{.WeekScore}} <small>b. za posledních 7 dnů</small></p>
+{{if gt .WeekRank 0}}<p><strong>{{.WeekRank}}. místo tento týden</strong></p>{{else}}<p class="muted">Tento týden zatím bez zachycení.</p>{{end}}
+<p>Celkem: {{.TotalScore}} b.</p>
+<p>Zachycení: {{.WeekCatches}} za 7 dnů, {{.Catches}} celkem</p>
 {{if .HasLast}}<p class="muted">Poslední: {{.LastMinute}} dne {{.LastDate}} ({{.LastScore}} b.)</p>{{end}}
 </section>
 {{if .Slots}}<section class="card hist">

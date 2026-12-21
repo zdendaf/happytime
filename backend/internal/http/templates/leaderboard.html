@@ -4,12 +4,14 @@
 <p>Chyť šťastnou minutu, odlož telefon.</p>
 </header>
 <section class="card">
+<h2 class="pad" style="margin:0">Posledních 7 dnů</h2>
+<p class="pad muted" style="padding-top:.25rem">Žebříček počítá body za posledních 7 dnů. Celkové body najdeš v detailu hráče.</p>
 {{if .Items}}
 <ol>
 {{range .Items}}<li{{if le .Rank 3}} class="top"{{end}}><a class="row" href="/p/{{.ShareID}}"><span class="rank">{{.Rank}}</span><span class="who"><strong>{{.Nickname}}</strong><span>{{.Catches}} zachycení</span></span><span class="pts">{{.Score}} <small>b.</small></span></a></li>
 {{end}}</ol>
 {{else}}
-<p class="pad muted">Zatím nikdo nic nezachytil.</p>
+<p class="pad muted">Za posledních 7 dnů zatím nikdo nechytil.</p>
 {{end}}
 </section>
 <p class="install"><a href="https://github.com/zdendaf/happytime/releases/latest" rel="noopener">Nainstaluj si aplikaci pro Android a chytej s námi!</a></p>

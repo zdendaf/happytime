@@ -2,7 +2,7 @@
 
 Hra o šťastné minuty. Několikrát za den ukáže digitální čas zajímavou kombinaci číslic: **11:11**, **12:34**, **15:15**, **22:00**… Kdo si jí všimne a v tu chvíli klepne na tlačítko v aplikaci, získá body. Nikdo tě na šťastný čas neupozorní, notifikace ani budíky v aplikaci nejsou. Čas hlídáš sám.
 
-Hráči se porovnávají ve veřejném žebříčku: **https://happytime.napric-webai.cz/**
+Hráči se porovnávají ve veřejném žebříčku za **posledních 7 dnů**: **https://happytime.napric-webai.cz/** (celkové body jsou v detailu hráče)
 
 ## Instalace (Android 8.0+)
 

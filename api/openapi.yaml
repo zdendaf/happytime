@@ -935,6 +935,9 @@ components:
 
     LeaderboardPeriod:
       type: string
+      description: |
+        Období součtu. `week` a `day` jsou klouzavá okna (posledních 7 × 24 h, resp. 24 h) podle serverového
+        času příjmu zachycení. Webový žebříček používá okno `week`.
       enum: [all, week, day]
       default: all
 

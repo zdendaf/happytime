@@ -198,7 +198,7 @@ func TestVoidedCatchLeavesLeaderboard(t *testing.T) {
 		t.Fatalf("žebříček: %+v", lb)
 	}
 	resp, page := get(t, e.URL+"/p/"+alice.ShareID)
-	if resp.StatusCode != 200 || !strings.Contains(page, "zneplatněno") || !strings.Contains(page, "0 b. za 0 zachycených") {
+	if resp.StatusCode != 200 || !strings.Contains(page, "zneplatněno") || !strings.Contains(page, "0 <small>b. za posledních 7 dnů</small>") || !strings.Contains(page, "Zachycení: 0 za 7 dnů, 0 celkem") {
 		t.Fatalf("stránka hráče se zneplatněným zachycením: %d\n%s", resp.StatusCode, page)
 	}
 }

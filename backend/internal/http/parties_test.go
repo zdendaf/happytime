@@ -167,7 +167,7 @@ func TestPartyFlow(t *testing.T) {
 		t.Fatalf("žebříček: %s", body)
 	}
 	_, page := get(t, e.url+"/p/"+sa)
-	for _, want := range []string{"Parta ×2", "200 <small>b.</small>", "parta 2"} {
+	for _, want := range []string{"Parta ×2", "200 <small>b. za posledních 7 dnů</small>", "parta 2"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("stránka hráče neobsahuje %q:\n%s", want, page)
 		}

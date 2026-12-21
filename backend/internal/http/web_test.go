@@ -52,7 +52,7 @@ func TestPlayerPageOGTags(t *testing.T) {
 		`<meta property="og:title" content="Alice – Happytime">`,
 		`<meta property="og:url" content="https://example.test/p/` + share + `">`,
 		`<meta property="og:image" content="https://example.test/og.png">`,
-		`<meta property="og:description" content="Alice má 100 b. za 1 zachycených`,
+		`<meta property="og:description" content="Alice má 100 b. za posledních 7 dnů (celkem 100 b.)`,
 		`og:type`,
 		`11:11`,
 	} {
@@ -123,7 +123,7 @@ func TestPlayerPageNotFoundIsUniform(t *testing.T) {
 func TestLeaderboardPage(t *testing.T) {
 	ts := newTestServerWithClock(t, &testClock{t: t1111})
 	_, body := get(t, ts.URL+"/")
-	if !strings.Contains(body, "Zatím nikdo") {
+	if !strings.Contains(body, "zatím nikdo nechytil") {
 		t.Fatalf("empty state:\n%s", body)
 	}
 	tok1, s1 := registerFull(t, ts.URL, "aa", "Alice")
@@ -244,5 +244,41 @@ func TestLeaderboardHasInstallLink(t *testing.T) {
 	if !strings.Contains(body, `href="https://github.com/zdendaf/happytime/releases/latest"`) ||
 		!strings.Contains(body, "Nainstaluj si aplikaci pro Android a chytej s námi!") {
 		t.Fatalf("install link missing:\n%s", body)
+	}
+}
+
+// TestWeeklyLeaderboardAndPlayerPage hlídá SPEC-2.3.md: žebříček na webu počítá jen posledních 7 dnů,
+// zatímco stránka hráče ukazuje týden i celek a týdenní pořadí.
+func TestWeeklyLeaderboardAndPlayerPage(t *testing.T) {
+	clock := &testClock{t: t1111}
+	ts := newTestServerWithClock(t, clock)
+	tokA, shareA := registerFull(t, ts.URL, "aa", "Alice")
+	tokB, shareB := registerFull(t, ts.URL, "bb", "Bob")
+	catch(t, ts.URL, tokA) // Alice: zachycení dnes (11:11)
+
+	// o 8 dní později (stále 11:11) chytá jen Bob; Aliciino zachycení už je mimo okno
+	clock.t = t1111.AddDate(0, 0, 8)
+	catch(t, ts.URL, tokB)
+
+	_, board := get(t, ts.URL+"/")
+	if !strings.Contains(board, "Bob") || strings.Contains(board, "Alice") || !strings.Contains(board, "Posledních 7 dnů") {
+		t.Fatalf("týdenní žebříček:\n%s", board)
+	}
+
+	_, bob := get(t, ts.URL+"/p/"+shareB)
+	if !strings.Contains(bob, "1. místo tento týden") || !strings.Contains(bob, "Zachycení: 1 za 7 dnů, 1 celkem") {
+		t.Errorf("stránka Boba:\n%s", bob)
+	}
+	_, alice := get(t, ts.URL+"/p/"+shareA)
+	for _, want := range []string{"0 <small>b. za posledních 7 dnů</small>", "Tento týden zatím bez zachycení.", "Zachycení: 0 za 7 dnů, 1 celkem"} {
+		if !strings.Contains(alice, want) {
+			t.Errorf("stránka Alice neobsahuje %q:\n%s", want, alice)
+		}
+	}
+	if strings.Contains(alice, "místo tento týden") {
+		t.Errorf("Alice nemá mít týdenní pořadí:\n%s", alice)
+	}
+	if !strings.Contains(alice, "Celkem: ") || strings.Contains(alice, "Celkem: 0 b.") {
+		t.Errorf("Alice má mít nenulový celek:\n%s", alice)
 	}
 }

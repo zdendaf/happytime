@@ -94,8 +94,8 @@ happytime/
 
 | ID | Požadavek |
 |---|---|
-| W-1 | `GET /` – HTML globální žebříček, serverově renderovaný, bez JS frameworku. |
-| W-2 | `GET /p/{shareId}` – stránka hráče (přezdívka, celkové skóre, poslední zachycení) s tagy `og:title`, `og:description`, `og:image`, `og:url`. |
+| W-1 | `GET /` – HTML žebříček za posledních 7 dnů (klouzavé okno, [SPEC-2.3.md](SPEC-2.3.md)), serverově renderovaný, bez JS frameworku. |
+| W-2 | `GET /p/{shareId}` – stránka hráče (přezdívka, body za 7 dnů a celkem, týdenní pořadí, poslední zachycení) s tagy `og:title`, `og:description`, `og:image`, `og:url`. |
 | W-3 | Neexistující `shareId` vrací 404 se stejnou odpovědí bez ohledu na důvod (anti-enumerace). |
 | W-4 | Veškerý vložený text je escapován (`html/template`), přezdívky se nikdy nevkládají jako HTML. |
 
