@@ -10,12 +10,11 @@ object UsageCalculator {
 
     data class Event(val timeMs: Long, val type: Type, val pkg: String)
 
-    /** Součet času v popředí (zaokrouhleno dolů na minuty), omezený na délku okna. */
-    fun minutes(events: List<Event>, windowStartMs: Long, windowEndMs: Long, ownPackage: String): Int {
+    /** Součet času v popředí včetně naší aplikace (hráč u ní sedí a sleduje čas; zaokrouhleno dolů na minuty), omezený na délku okna. */
+    fun minutes(events: List<Event>, windowStartMs: Long, windowEndMs: Long): Int {
         val resumedAt = HashMap<String, Long>()
         var totalMs = 0L
         for (e in events.sortedBy { it.timeMs }) {
-            if (e.pkg == ownPackage) continue
             when (e.type) {
                 Type.RESUMED -> resumedAt[e.pkg] = maxOf(e.timeMs, windowStartMs)
                 Type.PAUSED -> resumedAt.remove(e.pkg)?.let { totalMs += (minOf(e.timeMs, windowEndMs) - it).coerceAtLeast(0) }

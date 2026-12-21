@@ -107,7 +107,7 @@ happytime/
 | A-2 | Hlavní obrazovka má tlačítko „Chytit!“; klepnutí zavolá `POST /v1/catches` a zobrazí minutu, vzor a body, nebo důvod zamítnutí (`not_lucky_minute`, `already_caught`, `rate_limited`, `cooldown`). |
 | A-5 | Po chybě s cooldownem je tlačítko neaktivní a ukazuje odpočet; zpráva uvádí penalizaci a kolik chyb zdarma zbývá. |
 | A-3 | Aplikace nezobrazuje seznam šťastných minut ani vlastní hodiny a neposílá notifikace; nepotřebuje žádná povinná oprávnění (jen `INTERNET`). |
-| A-6 | Volitelně hráč povolí `PACKAGE_USAGE_STATS` (deep link do nastavení); při klepnutí aplikace pošle `usageMinutes` za posledních 60 min bez vlastní aplikace. Bez povolení se neposílá nic a násobitel je ×1,0. Posílá se jen agregát, nikdy seznam aplikací. |
+| A-6 | Volitelně hráč povolí `PACKAGE_USAGE_STATS` (deep link do nastavení); při klepnutí aplikace pošle `usageMinutes` za posledních 60 min včetně vlastní aplikace. Bez povolení se neposílá nic a násobitel je ×1,0. Posílá se jen agregát, nikdy seznam aplikací. |
 | A-4 | Po návratu do popředí aplikace oznámí serveru aktuální IANA zónu zařízení (`PUT /v1/players/me/timezone`, nejvýše jednou za 24 h). |
 
 Parametry: minSdk 26, Compose, Retrofit klient generovaný `openapi-generator`.
@@ -237,7 +237,7 @@ usageMultiplier(usage minut za posledních 60):
         neznámé (hráč nepovolil) → 1.0
 ```
 
-Bonus je jen pro hráče, kteří povolí přístup k využití telefonu; ostatní mají ×1,0 (nejsou penalizováni, jen nezískají bonus ×2). Hráč s hodně používaným telefonem může naopak dostat ×0,5, takže povolení se nevyplatí všem. Vlastní aplikace se do používání nepočítá.
+Bonus je jen pro hráče, kteří povolí přístup k využití telefonu; ostatní mají ×1,0 (nejsou penalizováni, jen nezískají bonus ×2). Hráč s hodně používaným telefonem může naopak dostat ×0,5, takže povolení se nevyplatí všem. Vlastní aplikace se do používání počítá (hráč u ní sedí a sleduje čas, není to o náhodě).
 
 ### Trest za chybné klepnutí (`game.MissCost`)
 

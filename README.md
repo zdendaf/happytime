@@ -18,15 +18,17 @@ Nové verze se instalují stejným způsobem přes tu starou, účet i body zůs
 - Každou šťastnou minutu lze za den chytit jednou. Další den ji můžeš chytit znovu.
 - Čím vzácnější vzor, tím víc bodů (viz níže). Šťastné minuty jsou i v noci, ale to už je tvoje věc.
 - **Klepnutí mimo šťastnou minutu je chyba.** Tři chyby denně jsou zdarma. Každá další stojí **5 bodů** a na chvíli zamkne tlačítko: 1, 2, 4, 8, 16, 32 a nakonec 60 minut. Počítadlo se nuluje o půlnoci v tvé časové zóně. Body nikdy neklesnou pod nulu.
-- **Bonus za klid (dobrovolný).** Když aplikaci povolíš přístup k využití telefonu, získáš násobek podle toho, jak málo jsi telefon používal za poslední hodinu. Posílá se jen počet minut, nikdy seznam aplikací.
+- **Bonus za klid (dobrovolný).** Když aplikaci povolíš přístup k využití telefonu, získáš násobek podle toho, **kolik minut jsi telefon aktivně používal za posledních 60 minut** (součet času, kdy byla v popředí nějaká aplikace, včetně naší: kdo u ní sedí a sleduje čas, telefon používá). Čím méně používání, tím vyšší bonus. Posílá se jen počet minut, nikdy seznam aplikací.
 
-  | Používání za poslední hodinu | Násobek bodů |
+  | Minuty používání za poslední hodinu | Násobek bodů |
   |---|---|
-  | 0–5 minut | ×2,0 |
+  | 0–5 minut (téměř klid) | ×2,0 |
   | 6–15 minut | ×1,5 |
   | 16–30 minut | ×1,0 |
-  | víc než 30 minut | ×0,5 |
-  | bez povolení | ×1,0 |
+  | víc než 30 minut (hodně používáš) | ×0,5 |
+  | bez povolení (nic se neměří) | ×1,0 |
+
+  Bonus je dobrovolný: kdo povolení nedá, má ×1,0. Kdo telefon hodně používá, může dostat méně než bez povolení.
 
 - **Hraní na jiném zařízení.** V aplikaci klepni na „Propojovací kód“ a opiš 6 číslic na novém zařízení (úvodní obrazovka, „Mám propojovací kód“). Kód platí 5 minut a jen jednou. Účet se přenese, staré zařízení se odhlásí.
 - Každý hráč má veřejnou stránku s historií zachycení, body a penalizacemi. Odkaz najdeš v aplikaci a můžeš ho sdílet.

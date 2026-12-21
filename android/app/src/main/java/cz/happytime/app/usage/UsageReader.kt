@@ -35,6 +35,6 @@ object UsageReader {
             }
             events += UsageCalculator.Event(e.timeStamp, type, e.packageName)
         }
-        return UsageCalculator.minutes(events, start, nowMs, context.packageName)
+        return UsageCalculator.minutes(events, start, nowMs)
     }
 }
