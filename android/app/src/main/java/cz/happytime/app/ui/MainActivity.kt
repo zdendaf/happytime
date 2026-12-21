@@ -62,6 +62,7 @@ import cz.happytime.app.data.LuckyDay
 import cz.happytime.app.data.PlayerSlot
 import cz.happytime.app.data.PlayerSlots
 import cz.happytime.app.domain.AccessMessages
+import cz.happytime.app.domain.ButtonClock
 import cz.happytime.app.domain.CatchMessages
 import cz.happytime.app.domain.LinkMessages
 import cz.happytime.app.domain.PartyMessages
@@ -294,6 +295,17 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
         return
     }
 
+    // Živé hodiny na tlačítku: čas serveru (offset z /v1/time) v zóně zařízení.
+    var clockOffsetMs by remember { mutableLongStateOf(0L) }
+    var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(resumeTick) { clockOffsetMs = app.repository.serverOffsetMs() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockNow = System.currentTimeMillis()
+            delay(1000 - clockNow % 1000)
+        }
+    }
+
     LaunchedEffect(lockedUntil) {
         while (true) {
             val ms = lockedUntil - SystemClock.elapsedRealtime()
@@ -332,7 +344,7 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
             Spacer(Modifier.height(16.dp))
             Button(
                 enabled = !busy && remainingSec == 0,
-                modifier = Modifier.fillMaxWidth().height(96.dp),
+                modifier = Modifier.fillMaxWidth().height(132.dp),
                 shape = MaterialTheme.shapes.large,
                 colors = accentButton(),
                 onClick = {
@@ -365,7 +377,18 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
                     remainingSec > 0 -> "Zkus to za ${CatchMessages.countdown(remainingSec)}"
                     else -> "Chytit!"
                 }
-                Text(label, style = MaterialTheme.typography.headlineMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)))
+                val zone = remember { java.time.ZoneId.systemDefault() }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        ButtonClock.time(clockNow, clockOffsetMs, zone),
+                        style = MaterialTheme.typography.displaySmall.merge(
+                            TextStyle(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                        ),
+                    )
+                    Text(ButtonClock.date(clockNow, clockOffsetMs, zone), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(label, style = MaterialTheme.typography.titleMedium.merge(TextStyle(fontWeight = FontWeight.SemiBold)))
+                }
             }
 
             when (val l = last) {
