@@ -52,7 +52,7 @@ func (s *Server) authMiddleware(next nethttp.Handler) nethttp.Handler {
 			return
 		}
 		// Zablokovaný hráč smí jen smazat vlastní účet (právo na výmaz).
-		if p.Banned(s.clock.Now().UnixMilli()) && !(r.Method == nethttp.MethodDelete && r.URL.Path == "/v1/players/me") {
+		if p.Banned(s.clock.Now().UnixMilli()) && (r.Method != nethttp.MethodDelete || r.URL.Path != "/v1/players/me") {
 			writeError(w, nethttp.StatusForbidden, api.AccountBanned, "account is banned")
 			return
 		}

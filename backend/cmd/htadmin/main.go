@@ -83,18 +83,18 @@ func (c *cli) run(ctx context.Context, args []string) int {
 		return exitOK
 	}
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprint(c.stdout, usageText)
+		_, _ = fmt.Fprint(c.stdout, usageText)
 		return exitOK
 	}
 	var ee *exitErr
 	if errors.As(err, &ee) {
-		fmt.Fprintln(c.stderr, "htadmin:", ee.msg)
+		_, _ = fmt.Fprintln(c.stderr, "htadmin:", ee.msg)
 		if ee.code == exitUsage {
-			fmt.Fprintln(c.stderr, "Nápověda: htadmin help")
+			_, _ = fmt.Fprintln(c.stderr, "Nápověda: htadmin help")
 		}
 		return ee.code
 	}
-	fmt.Fprintln(c.stderr, "htadmin:", err)
+	_, _ = fmt.Fprintln(c.stderr, "htadmin:", err)
 	return exitError
 }
 

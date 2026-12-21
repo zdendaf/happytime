@@ -121,7 +121,7 @@ func (c *cli) runChange(o *mut, ch change) error {
 		if o.json {
 			return c.printJSON(out)
 		}
-		fmt.Fprintf(c.stdout, "SUCHÝ BĚH (nic se nezměnilo, pro provedení přidej --yes)\nBy %s\nDůvod: %s\n", ch.describe, ch.reason)
+		_, _ = fmt.Fprintf(c.stdout, "SUCHÝ BĚH (nic se nezměnilo, pro provedení přidej --yes)\nBy %s\nDůvod: %s\n", ch.describe, ch.reason)
 		return nil
 	}
 	res, done, err := ch.apply()
@@ -132,7 +132,7 @@ func (c *cli) runChange(o *mut, ch change) error {
 	if o.json {
 		return c.printJSON(out)
 	}
-	fmt.Fprintln(c.stdout, done)
+	_, _ = fmt.Fprintln(c.stdout, done)
 	return nil
 }
 
@@ -347,13 +347,13 @@ func (c *cli) find(ctx context.Context, o common, q string, banned bool, limit i
 		}
 	} else if len(list.Items) > 0 {
 		tw := tabwriter.NewWriter(c.stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tPŘEZDÍVKA\tSHAREID\tBODY\tZACHYCENÍ\tSTAV")
+		_, _ = fmt.Fprintln(tw, "ID\tPŘEZDÍVKA\tSHAREID\tBODY\tZACHYCENÍ\tSTAV")
 		for _, p := range list.Items {
 			state := "-"
 			if p.Banned {
 				state = "ZABLOKOVÁN"
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%d\t%d\t%s\n", p.Id, p.Nickname, p.ShareId, p.Totals.Score, p.Totals.Catches, state)
+			_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%d\t%d\t%s\n", p.Id, p.Nickname, p.ShareId, p.Totals.Score, p.Totals.Catches, state)
 		}
 		_ = tw.Flush()
 	}
@@ -376,40 +376,40 @@ func (c *cli) show(ctx context.Context, o common, id int64) error {
 		return c.printJSON(p)
 	}
 	w := c.stdout
-	fmt.Fprintf(w, "Hráč %d ‚%s‘ (shareId %s, zařízení %s…)\n", p.Id, p.Nickname, p.ShareId, p.DeviceHashPrefix)
-	fmt.Fprintf(w, "Vytvořen: %s, zóna: %s\n", fmtMs(p.CreatedAt), orDash(p.TimeZone))
+	_, _ = fmt.Fprintf(w, "Hráč %d ‚%s‘ (shareId %s, zařízení %s…)\n", p.Id, p.Nickname, p.ShareId, p.DeviceHashPrefix)
+	_, _ = fmt.Fprintf(w, "Vytvořen: %s, zóna: %s\n", fmtMs(p.CreatedAt), orDash(p.TimeZone))
 	switch {
 	case p.Banned && p.BannedUntil != nil:
-		fmt.Fprintf(w, "ZABLOKOVÁN do %s, důvod: %s\n", fmtMs(*p.BannedUntil), deref(p.BanReason))
+		_, _ = fmt.Fprintf(w, "ZABLOKOVÁN do %s, důvod: %s\n", fmtMs(*p.BannedUntil), deref(p.BanReason))
 	case p.Banned:
-		fmt.Fprintf(w, "ZABLOKOVÁN natrvalo, důvod: %s\n", deref(p.BanReason))
+		_, _ = fmt.Fprintf(w, "ZABLOKOVÁN natrvalo, důvod: %s\n", deref(p.BanReason))
 	default:
-		fmt.Fprintln(w, "Nezablokován")
+		_, _ = fmt.Fprintln(w, "Nezablokován")
 	}
-	fmt.Fprintf(w, "Body %s, zachycení %d (zneplatněných %d), chyb %d\n", fmtInt(p.Totals.Score), p.Totals.Catches, p.Totals.Voided, p.Totals.Misses)
+	_, _ = fmt.Fprintf(w, "Body %s, zachycení %d (zneplatněných %d), chyb %d\n", fmtInt(p.Totals.Score), p.Totals.Catches, p.Totals.Voided, p.Totals.Misses)
 	if len(p.Slots) > 0 {
 		parts := make([]string, 0, len(p.Slots))
 		for _, s := range p.Slots {
 			parts = append(parts, s.Time)
 		}
-		fmt.Fprintf(w, "Osobní čísla: %s\n", strings.Join(parts, ", "))
+		_, _ = fmt.Fprintf(w, "Osobní čísla: %s\n", strings.Join(parts, ", "))
 	}
-	fmt.Fprintln(w, "\nPoslední zachycení:")
+	_, _ = fmt.Fprintln(w, "\nPoslední zachycení:")
 	for _, ct := range p.RecentCatches {
 		mark := ""
 		if ct.VoidedAt != nil {
 			mark = "  [ZNEPLATNĚNO: " + deref(ct.VoidReason) + "]"
 		}
-		fmt.Fprintf(w, "  #%d  %s %s  %s  %d b.%s\n", ct.Id, ct.LocalDate.Format("2006-01-02"), ct.LuckyMinute, ct.Kind, ct.Score, mark)
+		_, _ = fmt.Fprintf(w, "  #%d  %s %s  %s  %d b.%s\n", ct.Id, ct.LocalDate.Format("2006-01-02"), ct.LuckyMinute, ct.Kind, ct.Score, mark)
 	}
-	fmt.Fprintln(w, "\nPoslední chyby:")
+	_, _ = fmt.Fprintln(w, "\nPoslední chyby:")
 	for _, m := range p.RecentMisses {
-		fmt.Fprintf(w, "  %s  −%d b.\n", fmtMs(m.ReceivedAt), m.Penalty)
+		_, _ = fmt.Fprintf(w, "  %s  −%d b.\n", fmtMs(m.ReceivedAt), m.Penalty)
 	}
 	if len(p.AuditTrail) > 0 {
-		fmt.Fprintln(w, "\nZásahy proti hráči:")
+		_, _ = fmt.Fprintln(w, "\nZásahy proti hráči:")
 		for _, a := range p.AuditTrail {
-			fmt.Fprintf(w, "  %s  %s  %s: %s\n", fmtMs(a.At), a.Actor, a.Action, a.Reason)
+			_, _ = fmt.Fprintf(w, "  %s  %s  %s: %s\n", fmtMs(a.At), a.Actor, a.Action, a.Reason)
 		}
 	}
 	return nil
@@ -487,17 +487,17 @@ func (c *cli) ip(ctx context.Context, args []string) error {
 			return c.printJSON(list)
 		}
 		if len(list.Items) == 0 {
-			fmt.Fprintln(c.stdout, "Žádné aktivní blokace.")
+			_, _ = fmt.Fprintln(c.stdout, "Žádné aktivní blokace.")
 			return nil
 		}
 		tw := tabwriter.NewWriter(c.stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tROZSAH\tVYPRŠÍ\tVYTVOŘIL\tDŮVOD")
+		_, _ = fmt.Fprintln(tw, "ID\tROZSAH\tVYPRŠÍ\tVYTVOŘIL\tDŮVOD")
 		for _, b := range list.Items {
 			exp := "nikdy"
 			if b.ExpiresAt != nil {
 				exp = fmtMs(*b.ExpiresAt)
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", b.Id, b.Cidr, exp, b.CreatedBy, b.Reason)
+			_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", b.Id, b.Cidr, exp, b.CreatedBy, b.Reason)
 		}
 		return tw.Flush()
 	case "check":
@@ -519,9 +519,9 @@ func (c *cli) ip(ctx context.Context, args []string) error {
 			return c.printJSON(r)
 		}
 		if r.Blocked && r.Block != nil {
-			fmt.Fprintf(c.stdout, "%s je BLOKOVÁNA záznamem %d (%s), důvod: %s\n", r.Ip, r.Block.Id, r.Block.Cidr, r.Block.Reason)
+			_, _ = fmt.Fprintf(c.stdout, "%s je BLOKOVÁNA záznamem %d (%s), důvod: %s\n", r.Ip, r.Block.Id, r.Block.Cidr, r.Block.Reason)
 		} else {
-			fmt.Fprintf(c.stdout, "%s není blokována.\n", r.Ip)
+			_, _ = fmt.Fprintf(c.stdout, "%s není blokována.\n", r.Ip)
 		}
 		return nil
 	case "block":
@@ -654,11 +654,11 @@ func (c *cli) audit(ctx context.Context, args []string) error {
 		return c.printJSON(list)
 	}
 	if len(list.Items) == 0 {
-		fmt.Fprintln(c.stdout, "Žádné záznamy.")
+		_, _ = fmt.Fprintln(c.stdout, "Žádné záznamy.")
 		return nil
 	}
 	for _, a := range list.Items {
-		fmt.Fprintf(c.stdout, "%s  %s  %s  %s  %s\n", fmtMs(a.At), a.Actor, a.Action, a.Target, a.Reason)
+		_, _ = fmt.Fprintf(c.stdout, "%s  %s  %s  %s  %s\n", fmtMs(a.At), a.Actor, a.Action, a.Target, a.Reason)
 	}
 	return nil
 }
@@ -691,7 +691,7 @@ func (c *cli) token(args []string) error {
 	if asJSON {
 		return c.printJSON(map[string]string{"token": secret, "hash": token.Hash(secret), "envEntry": entry})
 	}
-	fmt.Fprintf(c.stdout, "Token (zobrazí se jen teď; ulož ho do správce hesel, nikam do repa):\n%s\n\n", secret)
-	fmt.Fprintf(c.stdout, "Do .env serveru (přidej k existujícím záznamům, oddělené čárkou):\nADMIN_TOKENS=%s\n", entry)
+	_, _ = fmt.Fprintf(c.stdout, "Token (zobrazí se jen teď; ulož ho do správce hesel, nikam do repa):\n%s\n\n", secret)
+	_, _ = fmt.Fprintf(c.stdout, "Do .env serveru (přidej k existujícím záznamům, oddělené čárkou):\nADMIN_TOKENS=%s\n", entry)
 	return nil
 }
