@@ -282,3 +282,15 @@ func TestWeeklyLeaderboardAndPlayerPage(t *testing.T) {
 		t.Errorf("Alice má mít nenulový celek:\n%s", alice)
 	}
 }
+
+func TestFavicon(t *testing.T) {
+	ts := newTestServer(t)
+	resp, err := nethttp.Get(ts.URL + "/favicon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" {
+		t.Fatalf("favicon: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}

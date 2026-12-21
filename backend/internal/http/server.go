@@ -86,12 +86,13 @@ func (s *Server) Handler() nethttp.Handler {
 			writeError(w, nethttp.StatusBadRequest, api.InvalidRequest, err.Error())
 		},
 	})
+	mux := nethttp.NewServeMux()
+	mux.HandleFunc("GET /favicon.svg", serveFavicon)
 	if s.backdrop != nil {
-		mux := nethttp.NewServeMux()
 		mux.Handle("GET /bg.jpg", s.backdrop)
-		mux.Handle("/", h)
-		h = mux
 	}
+	mux.Handle("/", h)
+	h = mux
 	return securityHeaders(withClientIP(s.blockIP(h)))
 }
 

@@ -19,6 +19,15 @@ import (
 	"github.com/zdendaf/happytime/backend/internal/timesync"
 )
 
+//go:embed favicon.svg
+var faviconSVG []byte
+
+func serveFavicon(w nethttp.ResponseWriter, _ *nethttp.Request) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(faviconSVG)
+}
+
 //go:embed templates/*.html
 var templateFS embed.FS
 
