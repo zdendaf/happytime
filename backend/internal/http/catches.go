@@ -104,6 +104,7 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		ReceivedAtMs: now.UnixMilli(),
 		UsageMinutes: usage,
 		Score:        best.total,
+		RawScore:     best.raw,
 		Slot:         best.slot,
 		ExactSecond:  nowLocal.Second(),
 		SecondsMult:  float64(best.secMult),
@@ -144,6 +145,7 @@ func (s *Server) CreateCatch(ctx context.Context, req api.CreateCatchRequestObje
 		SecondsMultiplier: float32(best.secMult),
 		ExactSecond:       nowLocal.Format("15:04:05"),
 		DayMultiplier:     float32(best.dayMult),
+		GroupMultiplier:   1, // nové zachycení je vždy mimo partu; k partě se připojuje až po něm
 		Slot:              best.slot,
 	}
 	if best.dayReason != "" {
@@ -171,6 +173,7 @@ type catchOption struct {
 	personalTens int  // osobní násobek v desetinách (10 u šťastné minuty)
 	usageTenths  int
 	total        int
+	raw          float64 // body před skupinovým násobkem (SPEC-2.2.md §5)
 }
 
 // personalMult vrací osobní násobek k uložení; nil u šťastné minuty.
@@ -224,6 +227,7 @@ func evaluateCandidate(c timesync.Candidate, sec int, slots []store.Slot, now ti
 		o.pattern, o.base = p, base
 		o.secMult, o.secPattern, _ = game.SecondsMultiplier(c.Minute, sec)
 		o.total = game.Total(base, o.secMult, dayMult, 10, usageTenths)
+		o.raw = game.RawScore(base, o.secMult, dayMult, 10, usageTenths)
 		return o, true, nil
 	}
 	for _, sl := range slots {
@@ -235,12 +239,14 @@ func evaluateCandidate(c timesync.Candidate, sec int, slots []store.Slot, now ti
 		o.personalTens = game.PersonalMultiplierTenths(time.Duration(now.UnixMilli()-sl.SinceMs) * time.Millisecond)
 		o.secMult = game.PersonalSecondsMultiplier(sl.SecondOfDay%60, sec)
 		o.total = game.Total(o.base, o.secMult, dayMult, o.personalTens, usageTenths)
+		o.raw = game.RawScore(o.base, o.secMult, dayMult, o.personalTens, usageTenths)
 		return o, true, nil
 	}
 	if game.IsDateMinute(c.Date, c.Minute) {
 		dayMult, dayReason = game.DateDayMultiplier(c.Date)
 		o.pattern, o.base, o.dayMult, o.dayReason, o.secMult = game.Date, game.DateBase, dayMult, dayReason, 1
 		o.total = game.Total(o.base, 1, dayMult, 10, usageTenths)
+		o.raw = game.RawScore(o.base, 1, dayMult, 10, usageTenths)
 		return o, true, nil
 	}
 	return catchOption{}, false, nil

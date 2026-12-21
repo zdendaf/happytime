@@ -32,12 +32,20 @@ type Catch struct {
 	GIFURL       string // doplní odesílač; prázdné = zpráva bez GIFu
 }
 
+// Party je parta, která po zavření okna připojení čítá alespoň dva členy (SPEC-2.2.md §10.4).
+type Party struct {
+	Nicknames  []string // zakladatel první; přezdívky jsou veřejné
+	Minute     string   // „11:11“
+	Multiplier float64  // skupinový násobek (1,5 … 3)
+}
+
 // Discord odesílá zprávy na webhook na pozadí; zachycení kvůli němu nikdy nečeká.
 type Discord struct {
 	webhook string
 	client  *http.Client
 	log     *slog.Logger
 	queue   chan Catch
+	parties chan Party
 	gifs    GIFFinder
 }
 
@@ -54,6 +62,7 @@ func NewDiscord(webhookURL string, log *slog.Logger) *Discord {
 		client:  &http.Client{Timeout: postTimeout},
 		log:     log,
 		queue:   make(chan Catch, queueSize),
+		parties: make(chan Party, queueSize),
 	}
 }
 
@@ -82,6 +91,15 @@ func (d *Discord) Notify(c Catch) {
 	}
 }
 
+// NotifyParty zařadí doplňující zprávu o partě (bez GIFu); nikdy neblokuje.
+func (d *Discord) NotifyParty(p Party) {
+	select {
+	case d.parties <- p:
+	default:
+		d.log.Warn("discord queue full, dropping party message")
+	}
+}
+
 // Run odesílá zprávy z fronty, dokud se nezruší ctx. Selhání jen zaloguje, nezkouší znovu.
 func (d *Discord) Run(ctx context.Context) {
 	for {
@@ -95,20 +113,29 @@ func (d *Discord) Run(ctx context.Context) {
 			if err := d.post(ctx, c); err != nil {
 				d.log.Warn("discord notification failed", "err", err)
 			}
+		case p := <-d.parties:
+			if err := d.send(ctx, PartyMessage(p), ""); err != nil {
+				d.log.Warn("discord party notification failed", "err", err)
+			}
 		}
 	}
 }
 
 func (d *Discord) post(ctx context.Context, c Catch) error {
+	return d.send(ctx, Message(c), c.GIFURL)
+}
+
+// send odešle text na webhook, volitelně s GIFem v embedu.
+func (d *Discord) send(ctx context.Context, content, gifURL string) error {
 	payload := map[string]any{
 		"username": "Happytime",
-		"content":  Message(c),
+		"content":  content,
 		// Přezdívka je od hráče: žádné @everyone ani zmínky rolí.
 		"allowed_mentions": map[string]any{"parse": []string{}},
 	}
-	if c.GIFURL != "" {
+	if gifURL != "" {
 		payload["embeds"] = []map[string]any{{
-			"image":  map[string]string{"url": c.GIFURL},
+			"image":  map[string]string{"url": gifURL},
 			"footer": map[string]string{"text": GIPHYAttribution},
 		}}
 	}
@@ -168,4 +195,18 @@ func Message(c Catch) string {
 		b.WriteString("\n" + c.PageURL)
 	}
 	return b.String()
+}
+
+// PartyMessage sestaví doplňující zprávu o partě: „Parta A, B a C chytili 11:11 společně (×2)“.
+func PartyMessage(p Party) string {
+	names := make([]string, 0, len(p.Nicknames))
+	for _, n := range p.Nicknames {
+		names = append(names, "**"+markdownEscaper.Replace(n)+"**")
+	}
+	list := strings.Join(names, ", ")
+	if n := len(names); n > 1 {
+		list = strings.Join(names[:n-1], ", ") + " a " + names[n-1]
+	}
+	mult := strings.Replace(strings.TrimSuffix(fmt.Sprintf("%.1f", p.Multiplier), ".0"), ".", ",", 1)
+	return fmt.Sprintf("🤝 Parta %s chytili **%s** společně (×%s)", list, p.Minute, mult)
 }

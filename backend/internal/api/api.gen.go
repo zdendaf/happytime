@@ -65,9 +65,17 @@ const (
 	InvalidCode      ErrorCode = "invalid_code"
 	InvalidRequest   ErrorCode = "invalid_request"
 	InvalidSlot      ErrorCode = "invalid_slot"
+	NoCatch          ErrorCode = "no_catch"
 	NotLuckyMinute   ErrorCode = "not_lucky_minute"
+	OwnParty         ErrorCode = "own_party"
+	PairLimit        ErrorCode = "pair_limit"
+	PartyClosed      ErrorCode = "party_closed"
+	PartyFull        ErrorCode = "party_full"
+	PartyLimit       ErrorCode = "party_limit"
+	PartyNotFound    ErrorCode = "party_not_found"
 	RateLimited      ErrorCode = "rate_limited"
 	RerollLimit      ErrorCode = "reroll_limit"
+	SameDevice       ErrorCode = "same_device"
 	Unauthorized     ErrorCode = "unauthorized"
 	Unavailable      ErrorCode = "unavailable"
 )
@@ -91,11 +99,27 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case InvalidSlot:
 		return true
+	case NoCatch:
+		return true
 	case NotLuckyMinute:
+		return true
+	case OwnParty:
+		return true
+	case PairLimit:
+		return true
+	case PartyClosed:
+		return true
+	case PartyFull:
+		return true
+	case PartyLimit:
+		return true
+	case PartyNotFound:
 		return true
 	case RateLimited:
 		return true
 	case RerollLimit:
+		return true
+	case SameDevice:
 		return true
 	case Unauthorized:
 		return true
@@ -179,6 +203,10 @@ type CatchResult struct {
 	// Example: 11:11:11
 	ExactSecond string `json:"exactSecond"`
 
+	// GroupMultiplier Skupinový násobek party (1,0 až 3,0; 1,0 bez party). `score` je skóre v okamžiku odpovědi;
+	// po připojení k partě se změní, klient novou hodnotu čte z odpovědi `joinParty`.
+	GroupMultiplier float32 `json:"groupMultiplier"`
+
 	// LocalDate Datum v časové zóně hráče.
 	LocalDate openapi_types.Date `json:"localDate"`
 
@@ -186,6 +214,9 @@ type CatchResult struct {
 	//
 	// Example: 11:11
 	LuckyMinute string `json:"luckyMinute"`
+
+	// PartyId Parta, ve které je zachycení; `null` bez party (SPEC-2.2.md).
+	PartyId *int64 `json:"partyId"`
 
 	// Pattern Vzor číslic, podle kterého se počítá skóre (od nejvzácnějšího):
 	// repeating (11:11, 100 b.), sequence (12:34, 13:57; 80), palindrome (12:21; 60),
@@ -203,7 +234,7 @@ type CatchResult struct {
 	// Score Body za zachycení = round(baseScore × secondsMultiplier × dayMultiplier × usageMultiplier);
 	// u osobní minuty round(baseScore × personalMultiplier × secondsMultiplier × dayMultiplier × usageMultiplier).
 	// u datové minuty (`pattern = date`) round(30 × dayMultiplier × usageMultiplier).
-	// Zaokrouhluje se jednou na konci.
+	// V partě se výsledek vynásobí `groupMultiplier` (SPEC-2.2.md). Zaokrouhluje se jednou na konci.
 	Score int `json:"score"`
 
 	// SecondsMultiplier Násobek za šťastnou sekundu (1, 2 nebo 3).
@@ -239,6 +270,14 @@ type CreateCatchRequest struct {
 	// server hodnotu omezí na 60. Vynechat nebo null, pokud hráč nepovolil PACKAGE_USAGE_STATS.
 	// Bonus: 0–5 min ×2,0; 6–15 ×1,5; 16–30 ×1,0; víc ×0,5; neznámé ×1,0.
 	UsageMinutes *int `json:"usageMinutes"`
+}
+
+// CreatePartyRequest defines model for CreatePartyRequest.
+type CreatePartyRequest struct {
+	// Minute Zachycená šťastná nebo datová minuta `HH:MM`, kterou hráč dnes chytil.
+	//
+	// Example: 11:11
+	Minute string `json:"minute"`
 }
 
 // DateMinute defines model for DateMinute.
@@ -286,6 +325,31 @@ type Health struct {
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// JoinPartyRequest defines model for JoinPartyRequest.
+type JoinPartyRequest struct {
+	// Token Kód party bez předpony `ht1:` (11 znaků base64url).
+	//
+	// Example: q1w2e3r4t5y
+	Token string `json:"token"`
+}
+
+// JoinPartyResult defines model for JoinPartyResult.
+type JoinPartyResult struct {
+	// Founder Přezdívka zakladatele.
+	Founder string        `json:"founder"`
+	Members []PartyMember `json:"members"`
+
+	// Multiplier Skupinový násobek po připojení.
+	Multiplier float32 `json:"multiplier"`
+
+	// MyBonus O kolik bodů se skóre tímto připojením zvýšilo.
+	MyBonus int   `json:"myBonus"`
+	PartyId int64 `json:"partyId"`
+
+	// Score Nové skóre hráčova zachycení této minuty.
+	Score int `json:"score"`
+}
 
 // Leaderboard defines model for Leaderboard.
 type Leaderboard struct {
@@ -363,6 +427,34 @@ type MissError struct {
 
 	// RetryAfterSec Za kolik sekund lze znovu klepnout (0 = hned).
 	RetryAfterSec int `json:"retryAfterSec"`
+}
+
+// Party defines model for Party.
+type Party struct {
+	// JoinUntilMs Konec okna připojení (unix ms, serverový čas).
+	JoinUntilMs int64         `json:"joinUntilMs"`
+	Members     []PartyMember `json:"members"`
+
+	// Minute Example: 11:11
+	Minute string `json:"minute"`
+
+	// Multiplier Skupinový násobek podle počtu členů (1,0 až 3,0).
+	Multiplier float32 `json:"multiplier"`
+
+	// Open Zda ještě trvá okno připojení.
+	Open    bool  `json:"open"`
+	PartyId int64 `json:"partyId"`
+
+	// Token Kód party; jen v odpovědi na první založení (201), server si pamatuje jen jeho hash.
+	Token *string `json:"token,omitempty"`
+}
+
+// PartyMember defines model for PartyMember.
+type PartyMember struct {
+	Founder bool `json:"founder"`
+
+	// Nickname Přezdívka (veřejná i v žebříčku).
+	Nickname string `json:"nickname"`
 }
 
 // PlayerSlot defines model for PlayerSlot.
@@ -467,6 +559,12 @@ type GetLuckyDaysParams struct {
 // CreateCatchJSONRequestBody defines body for CreateCatch for application/json ContentType.
 type CreateCatchJSONRequestBody = CreateCatchRequest
 
+// CreatePartyJSONRequestBody defines body for CreateParty for application/json ContentType.
+type CreatePartyJSONRequestBody = CreatePartyRequest
+
+// JoinPartyJSONRequestBody defines body for JoinParty for application/json ContentType.
+type JoinPartyJSONRequestBody = JoinPartyRequest
+
 // RegisterPlayerJSONRequestBody defines body for RegisterPlayer for application/json ContentType.
 type RegisterPlayerJSONRequestBody = RegisterPlayerRequest
 
@@ -508,6 +606,15 @@ type ServerInterface interface {
 	// GetLuckyDays Šťastné dny roku
 	// (GET /v1/lucky-days)
 	GetLuckyDays(w http.ResponseWriter, r *http.Request, params GetLuckyDaysParams)
+	// CreateParty Založení party (SPEC-2.2.md)
+	// (POST /v1/parties)
+	CreateParty(w http.ResponseWriter, r *http.Request)
+	// JoinParty Připojení k partě
+	// (POST /v1/parties/join)
+	JoinParty(w http.ResponseWriter, r *http.Request)
+	// GetParty Stav party
+	// (GET /v1/parties/{id})
+	GetParty(w http.ResponseWriter, r *http.Request, id int64)
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(w http.ResponseWriter, r *http.Request)
@@ -591,6 +698,24 @@ func (_ Unimplemented) GetLeaderboard(w http.ResponseWriter, r *http.Request, pa
 // GetLuckyDays Šťastné dny roku
 // (GET /v1/lucky-days)
 func (_ Unimplemented) GetLuckyDays(w http.ResponseWriter, r *http.Request, params GetLuckyDaysParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateParty Založení party (SPEC-2.2.md)
+// (POST /v1/parties)
+func (_ Unimplemented) CreateParty(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// JoinParty Připojení k partě
+// (POST /v1/parties/join)
+func (_ Unimplemented) JoinParty(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetParty Stav party
+// (GET /v1/parties/{id})
+func (_ Unimplemented) GetParty(w http.ResponseWriter, r *http.Request, id int64) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -869,6 +994,60 @@ func (siw *ServerInterfaceWrapper) GetLuckyDays(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLuckyDays(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateParty operation middleware
+func (siw *ServerInterfaceWrapper) CreateParty(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateParty(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// JoinParty operation middleware
+func (siw *ServerInterfaceWrapper) JoinParty(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.JoinParty(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetParty operation middleware
+func (siw *ServerInterfaceWrapper) GetParty(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetParty(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1180,6 +1359,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/catches", wrapper.CreateCatch)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/parties", wrapper.CreateParty)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/parties/join", wrapper.JoinParty)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/parties/{id}", wrapper.GetParty)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/leaderboard", wrapper.GetLeaderboard)
@@ -1636,6 +1824,282 @@ func (response GetLuckyDays400JSONResponse) VisitGetLuckyDaysResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePartyRequestObject struct {
+	Body *CreatePartyJSONRequestBody
+}
+
+type CreatePartyResponseObject interface {
+	VisitCreatePartyResponse(w http.ResponseWriter) error
+}
+
+type CreateParty200JSONResponse Party
+
+func (response CreateParty200JSONResponse) VisitCreatePartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateParty201JSONResponse Party
+
+func (response CreateParty201JSONResponse) VisitCreatePartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateParty400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateParty400JSONResponse) VisitCreatePartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateParty401JSONResponse Error
+
+func (response CreateParty401JSONResponse) VisitCreatePartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateParty403JSONResponse Error
+
+func (response CreateParty403JSONResponse) VisitCreatePartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateParty409JSONResponse Error
+
+func (response CreateParty409JSONResponse) VisitCreatePartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateParty429JSONResponse Error
+
+func (response CreateParty429JSONResponse) VisitCreatePartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinPartyRequestObject struct {
+	Body *JoinPartyJSONRequestBody
+}
+
+type JoinPartyResponseObject interface {
+	VisitJoinPartyResponse(w http.ResponseWriter) error
+}
+
+type JoinParty200JSONResponse JoinPartyResult
+
+func (response JoinParty200JSONResponse) VisitJoinPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinParty400JSONResponse struct{ ErrorJSONResponse }
+
+func (response JoinParty400JSONResponse) VisitJoinPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinParty401JSONResponse Error
+
+func (response JoinParty401JSONResponse) VisitJoinPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinParty403JSONResponse Error
+
+func (response JoinParty403JSONResponse) VisitJoinPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinParty404JSONResponse Error
+
+func (response JoinParty404JSONResponse) VisitJoinPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinParty409JSONResponse Error
+
+func (response JoinParty409JSONResponse) VisitJoinPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinParty429JSONResponse Error
+
+func (response JoinParty429JSONResponse) VisitJoinPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPartyRequestObject struct {
+	Id int64 `json:"id"`
+}
+
+type GetPartyResponseObject interface {
+	VisitGetPartyResponse(w http.ResponseWriter) error
+}
+
+type GetParty200JSONResponse Party
+
+func (response GetParty200JSONResponse) VisitGetPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetParty401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetParty401JSONResponse) VisitGetPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetParty403JSONResponse Error
+
+func (response GetParty403JSONResponse) VisitGetPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetParty404JSONResponse Error
+
+func (response GetParty404JSONResponse) VisitGetPartyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2244,6 +2708,15 @@ type StrictServerInterface interface {
 	// GetLuckyDays Šťastné dny roku
 	// (GET /v1/lucky-days)
 	GetLuckyDays(ctx context.Context, request GetLuckyDaysRequestObject) (GetLuckyDaysResponseObject, error)
+	// CreateParty Založení party (SPEC-2.2.md)
+	// (POST /v1/parties)
+	CreateParty(ctx context.Context, request CreatePartyRequestObject) (CreatePartyResponseObject, error)
+	// JoinParty Připojení k partě
+	// (POST /v1/parties/join)
+	JoinParty(ctx context.Context, request JoinPartyRequestObject) (JoinPartyResponseObject, error)
+	// GetParty Stav party
+	// (GET /v1/parties/{id})
+	GetParty(ctx context.Context, request GetPartyRequestObject) (GetPartyResponseObject, error)
 	// RegisterPlayer Anonymní registrace hráče
 	// (POST /v1/players)
 	RegisterPlayer(ctx context.Context, request RegisterPlayerRequestObject) (RegisterPlayerResponseObject, error)
@@ -2542,6 +3015,94 @@ func (sh *strictHandler) GetLuckyDays(w http.ResponseWriter, r *http.Request, pa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLuckyDaysResponseObject); ok {
 		if err := validResponse.VisitGetLuckyDaysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateParty operation middleware
+func (sh *strictHandler) CreateParty(w http.ResponseWriter, r *http.Request) {
+	var request CreatePartyRequestObject
+
+	var body CreatePartyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateParty(ctx, request.(CreatePartyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateParty")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePartyResponseObject); ok {
+		if err := validResponse.VisitCreatePartyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// JoinParty operation middleware
+func (sh *strictHandler) JoinParty(w http.ResponseWriter, r *http.Request) {
+	var request JoinPartyRequestObject
+
+	var body JoinPartyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.JoinParty(ctx, request.(JoinPartyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "JoinParty")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(JoinPartyResponseObject); ok {
+		if err := validResponse.VisitJoinPartyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetParty operation middleware
+func (sh *strictHandler) GetParty(w http.ResponseWriter, r *http.Request, id int64) {
+	var request GetPartyRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetParty(ctx, request.(GetPartyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetParty")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPartyResponseObject); ok {
+		if err := validResponse.VisitGetPartyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

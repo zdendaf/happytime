@@ -466,3 +466,61 @@ func TestParseBlockCIDR(t *testing.T) {
 		}
 	}
 }
+
+// Zneplatnění zachycení člena party přes admin API ho z party odebere a ostatním přepočítá násobek
+// (SPEC-2.2.md §8); platí pro void jednoho zachycení i pro void-catches.
+func TestVoidCatchesLeaveTheParty(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	now := e.clk.t.UnixMilli()
+	a, b, c := e.player(t, "aa", "Alice"), e.player(t, "bb", "Bob"), e.player(t, "cc", "Cecil")
+	for _, p := range []int64{a, b, c} {
+		if err := e.st.CreateCatch(ctx, store.NewCatch{PlayerID: p, LuckyMinute: "11:11", LocalDate: "2026-12-19", ReceivedAtMs: now, Score: 100, RawScore: 100, SecondsMult: 1, DayMult: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, _, err := e.st.CreateParty(ctx, store.NewParty{FounderID: a, LocalDate: "2026-12-19", Minute: "11:11", TokenHash: "h", NowMs: now, JoinUntilMs: now + 20_000, DeadlineMs: now + 65_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []int64{b, c} {
+		if _, err := e.st.JoinParty(ctx, p, "h", now+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scoreOf := func(pid int64) int {
+		t.Helper()
+		status, out := e.do(t, "GET", "/admin/v1/players/"+itoa(pid), e.read, nil)
+		var d struct{ Totals struct{ Score int } }
+		_ = json.Unmarshal(out, &d)
+		if status != 200 {
+			t.Fatalf("detail: %d %s", status, out)
+		}
+		return d.Totals.Score
+	}
+	if scoreOf(a) != 200 {
+		t.Fatalf("ve třech: %d", scoreOf(a))
+	}
+	_, out := e.do(t, "GET", "/admin/v1/players/"+itoa(b), e.read, nil)
+	var bd struct{ RecentCatches []struct{ ID int64 } }
+	_ = json.Unmarshal(out, &bd)
+	if len(bd.RecentCatches) != 1 {
+		t.Fatalf("detail b: %s", out)
+	}
+	if status, out := e.do(t, "POST", "/admin/v1/catches/"+itoa(bd.RecentCatches[0].ID)+"/void", e.write, map[string]any{"reason": "podvod"}); status != 200 {
+		t.Fatalf("void: %d %s", status, out)
+	}
+	if scoreOf(a) != 150 || scoreOf(c) != 150 || scoreOf(b) != 0 {
+		t.Fatalf("po void b: a=%d b=%d c=%d", scoreOf(a), scoreOf(b), scoreOf(c))
+	}
+	if status, out := e.do(t, "POST", "/admin/v1/players/"+itoa(c)+"/void-catches", e.write, map[string]any{"reason": "farma"}); status != 200 {
+		t.Fatalf("void-catches: %d %s", status, out)
+	}
+	if scoreOf(a) != 100 {
+		t.Fatalf("po void c zůstal zakladatel sám: %d", scoreOf(a))
+	}
+	got, err := e.st.PartyByID(ctx, info.ID)
+	if err != nil || len(got.Members) != 1 || got.MultiplierTenths() != 10 {
+		t.Fatalf("parta: %+v %v", got, err)
+	}
+}

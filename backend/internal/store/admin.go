@@ -417,12 +417,16 @@ func (s *Store) AdminDeletePlayer(ctx context.Context, actor string, id int64, r
 }
 
 // VoidCatch zneplatní jedno zachycení. ErrNotFound, ErrConflict (už zneplatněno).
-// Klíč (hráč, den, minuta) zůstává obsazený.
+// Klíč (hráč, den, minuta) zůstává obsazený. Bylo-li zachycení v partě, hráč se z party odebere
+// a ostatním členům se přepočítá skupinový násobek (SPEC-2.2.md §8).
 func (s *Store) VoidCatch(ctx context.Context, actor string, catchID int64, reason string, nowMs int64) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := lockWrite(ctx, tx); err != nil {
+			return err
+		}
 		var playerID int64
-		var voided sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT player_id, voided_at FROM catches WHERE id = ?`, catchID).Scan(&playerID, &voided)
+		var voided, partyID sql.NullInt64
+		err := tx.QueryRowContext(ctx, `SELECT player_id, voided_at, party_id FROM catches WHERE id = ?`, catchID).Scan(&playerID, &voided, &partyID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -435,15 +439,29 @@ func (s *Store) VoidCatch(ctx context.Context, actor string, catchID int64, reas
 		if _, err := tx.ExecContext(ctx, `UPDATE catches SET voided_at = ?, void_reason = ? WHERE id = ?`, nowMs, reason, catchID); err != nil {
 			return fmt.Errorf("void catch: %w", err)
 		}
-		return audit(ctx, tx, nowMs, actor, ActionCatchVoid, "catch:"+strconv.FormatInt(catchID, 10), reason, map[string]any{"playerId": playerID})
+		detail := map[string]any{"playerId": playerID}
+		if partyID.Valid {
+			if _, err := tx.ExecContext(ctx, `UPDATE catches SET party_id = NULL WHERE id = ?`, catchID); err != nil {
+				return fmt.Errorf("detach voided catch: %w", err)
+			}
+			if err := leavePartyTx(ctx, tx, playerID, partyID.Int64); err != nil {
+				return err
+			}
+			detail["leftParty"] = partyID.Int64
+		}
+		return audit(ctx, tx, nowMs, actor, ActionCatchVoid, "catch:"+strconv.FormatInt(catchID, 10), reason, detail)
 	})
 }
 
 // VoidPlayerCatches zneplatní všechna dosud platná zachycení hráče (od lokálního data since
 // ve tvaru YYYY-MM-DD, prázdné = všechna) a vrací jejich počet. ErrNotFound, ErrConflict (žádné není).
+// Z part, ve kterých zneplatněná zachycení byla, se hráč odebere a ostatním členům se přepočítá násobek.
 func (s *Store) VoidPlayerCatches(ctx context.Context, actor string, playerID int64, reason, since string, nowMs int64) (int, error) {
 	var n int64
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := lockWrite(ctx, tx); err != nil {
+			return err
+		}
 		var one int
 		err := tx.QueryRowContext(ctx, `SELECT 1 FROM players WHERE id = ?`, playerID).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -451,6 +469,10 @@ func (s *Store) VoidPlayerCatches(ctx context.Context, actor string, playerID in
 		}
 		if err != nil {
 			return fmt.Errorf("select player: %w", err)
+		}
+		parties, err := playerPartyCatches(ctx, tx, playerID, since)
+		if err != nil {
+			return err
 		}
 		res, err := tx.ExecContext(ctx,
 			`UPDATE catches SET voided_at = ?1, void_reason = ?2
@@ -461,13 +483,46 @@ func (s *Store) VoidPlayerCatches(ctx context.Context, actor string, playerID in
 		if n, _ = res.RowsAffected(); n == 0 {
 			return ErrConflict
 		}
+		for _, pc := range parties {
+			if _, err := tx.ExecContext(ctx, `UPDATE catches SET party_id = NULL WHERE id = ?`, pc.catchID); err != nil {
+				return fmt.Errorf("detach voided catch: %w", err)
+			}
+			if err := leavePartyTx(ctx, tx, playerID, pc.partyID); err != nil {
+				return err
+			}
+		}
 		detail := map[string]any{"count": n}
 		if since != "" {
 			detail["since"] = since
 		}
+		if len(parties) > 0 {
+			detail["leftParties"] = len(parties)
+		}
 		return audit(ctx, tx, nowMs, actor, ActionCatchVoid, playerTarget(playerID), reason, detail)
 	})
 	return int(n), err
+}
+
+type partyCatchRef struct{ catchID, partyID int64 }
+
+// playerPartyCatches vrací dosud platná zachycení hráče v partách (od data since, prázdné = všechna).
+func playerPartyCatches(ctx context.Context, tx *sql.Tx, playerID int64, since string) ([]partyCatchRef, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, party_id FROM catches
+		 WHERE player_id = ?1 AND voided_at IS NULL AND party_id IS NOT NULL AND (?2 = '' OR local_date >= ?2)`, playerID, since)
+	if err != nil {
+		return nil, fmt.Errorf("select party catches: %w", err)
+	}
+	defer rows.Close()
+	var out []partyCatchRef
+	for rows.Next() {
+		var r partyCatchRef
+		if err := rows.Scan(&r.catchID, &r.partyID); err != nil {
+			return nil, fmt.Errorf("scan party catch: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // IPBlock je blokace adresy nebo rozsahu.

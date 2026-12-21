@@ -416,6 +416,120 @@ paths:
               schema:
                 $ref: "#/components/schemas/CooldownError"
 
+  /v1/parties:
+    post:
+      tags: [game]
+      operationId: createParty
+      summary: Založení party (SPEC-2.2.md)
+      description: |
+        Zakladatel, který dnes chytil šťastnou nebo datovou minutu `minute` (ne osobní),
+        založí partu a dostane kód `token` (v QR kódu a NFC se přenáší jako `ht1:<token>`).
+        Parta jde založit jen v okně té minuty (do konce minuty + tolerance 5 s), jinak
+        409 `party_closed`; bez takového zachycení 409 `no_catch`. Okno připojení trvá 20 s od vzniku
+        party. Opakované založení téže minuty vrací tutéž partu (200) bez nového `token`.
+        Denně nejvýš 3 party (založené i připojené), jinak 409 `party_limit`.
+        Limit 10 požadavků za minutu na hráče (429 `rate_limited`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePartyRequest"
+      responses:
+        "200":
+          description: Parta už existuje (bez `token`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Party"
+        "201":
+          description: Parta vznikla
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Party"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+
+  /v1/parties/join:
+    post:
+      tags: [game]
+      operationId: joinParty
+      summary: Připojení k partě
+      description: |
+        Hráč, který přečetl kód (NFC nebo QR) a má dnes zachycenou tutéž minutu, se připojí k partě.
+        Všem členům se v jedné transakci přepočítají body podle nového počtu členů.
+        Chyby: 404 `party_not_found`; 409 `party_closed` (okno 20 s skončilo), `no_catch`
+        (hráč tuto minutu nechytil), `own_party`, `pair_limit` (se zakladatelem už dnes partu měl),
+        `party_full` (10 členů), `same_device` (stejný otisk zařízení jako zakladatel),
+        `party_limit` (3 party denně); 429 `rate_limited` (10 požadavků za minutu na hráče).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinPartyRequest"
+      responses:
+        "200":
+          description: Hráč je v partě
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinPartyResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+
+  /v1/parties/{id}:
+    get:
+      tags: [game]
+      operationId: getParty
+      summary: Stav party
+      description: Stav party vidí jen její členové (ostatním 404 `party_not_found`).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Stav party
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Party"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
   /v1/leaderboard:
     get:
       tags: [game]
@@ -574,6 +688,14 @@ components:
             - rate_limited
             - reroll_limit
             - invalid_slot
+            - party_not_found
+            - party_closed
+            - no_catch
+            - own_party
+            - pair_limit
+            - party_full
+            - same_device
+            - party_limit
             - unavailable
             - account_banned
             - blocked
@@ -699,7 +821,7 @@ components:
 
     CatchResult:
       type: object
-      required: [score, baseScore, usageMultiplier, luckyMinute, pattern, localDate, receivedAtMs, secondsMultiplier, exactSecond, dayMultiplier]
+      required: [score, baseScore, usageMultiplier, luckyMinute, pattern, localDate, receivedAtMs, secondsMultiplier, exactSecond, dayMultiplier, groupMultiplier]
       properties:
         score:
           type: integer
@@ -708,7 +830,7 @@ components:
             Body za zachycení = round(baseScore × secondsMultiplier × dayMultiplier × usageMultiplier);
             u osobní minuty round(baseScore × personalMultiplier × secondsMultiplier × dayMultiplier × usageMultiplier).
             u datové minuty (`pattern = date`) round(30 × dayMultiplier × usageMultiplier).
-            Zaokrouhluje se jednou na konci.
+            V partě se výsledek vynásobí `groupMultiplier` (SPEC-2.2.md). Zaokrouhluje se jednou na konci.
         baseScore:
           type: integer
           minimum: 0
@@ -763,6 +885,17 @@ components:
           type: integer
           format: int64
           description: Serverový UTC čas přijetí (ms).
+        groupMultiplier:
+          type: number
+          format: float
+          description: |
+            Skupinový násobek party (1,0 až 3,0; 1,0 bez party). `score` je skóre v okamžiku odpovědi;
+            po připojení k partě se změní, klient novou hodnotu čte z odpovědi `joinParty`.
+        partyId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Parta, ve které je zachycení; `null` bez party (SPEC-2.2.md).
 
     MissError:
       type: object
@@ -923,3 +1056,85 @@ components:
         reason:
           type: string
           enum: [same_digits, palindrome, holiday]
+
+    CreatePartyRequest:
+      type: object
+      required: [minute]
+      properties:
+        minute:
+          type: string
+          example: "11:11"
+          description: Zachycená šťastná nebo datová minuta `HH:MM`, kterou hráč dnes chytil.
+
+    JoinPartyRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          example: "q1w2e3r4t5y"
+          description: Kód party bez předpony `ht1:` (11 znaků base64url).
+
+    PartyMember:
+      type: object
+      required: [nickname, founder]
+      properties:
+        nickname:
+          type: string
+          description: Přezdívka (veřejná i v žebříčku).
+        founder:
+          type: boolean
+
+    Party:
+      type: object
+      required: [partyId, minute, open, joinUntilMs, members, multiplier]
+      properties:
+        partyId:
+          type: integer
+          format: int64
+        token:
+          type: string
+          description: Kód party; jen v odpovědi na první založení (201), server si pamatuje jen jeho hash.
+        minute:
+          type: string
+          example: "11:11"
+        open:
+          type: boolean
+          description: Zda ještě trvá okno připojení.
+        joinUntilMs:
+          type: integer
+          format: int64
+          description: Konec okna připojení (unix ms, serverový čas).
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/PartyMember"
+        multiplier:
+          type: number
+          format: float
+          description: Skupinový násobek podle počtu členů (1,0 až 3,0).
+
+    JoinPartyResult:
+      type: object
+      required: [partyId, founder, members, multiplier, score, myBonus]
+      properties:
+        partyId:
+          type: integer
+          format: int64
+        founder:
+          type: string
+          description: Přezdívka zakladatele.
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/PartyMember"
+        multiplier:
+          type: number
+          format: float
+          description: Skupinový násobek po připojení.
+        score:
+          type: integer
+          description: Nové skóre hráčova zachycení této minuty.
+        myBonus:
+          type: integer
+          description: O kolik bodů se skóre tímto připojením zvýšilo.

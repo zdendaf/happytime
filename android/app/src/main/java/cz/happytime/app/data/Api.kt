@@ -55,7 +55,45 @@ data class CatchResult(
     val dayReason: String? = null,
     val personalMultiplier: Double? = null,
     val slot: Int? = null,
+    // Parta (2.2): zachycení je při vzniku vždy mimo partu; k partě se připojuje až po něm.
+    val groupMultiplier: Double = 1.0,
+    val partyId: Long? = null,
 )
+
+/** Člen party (přezdívky jsou veřejné i v žebříčku). */
+@Serializable
+data class PartyMember(val nickname: String, val founder: Boolean = false)
+
+/** Stav party; `token` je jen v odpovědi na první založení (server si pamatuje jen jeho hash). */
+@Serializable
+data class Party(
+    val partyId: Long,
+    val token: String? = null,
+    val minute: String,
+    val open: Boolean = false,
+    val joinUntilMs: Long,
+    val members: List<PartyMember> = emptyList(),
+    val multiplier: Double = 1.0,
+)
+
+@Serializable
+data class CreatePartyRequest(val minute: String)
+
+@Serializable
+data class JoinPartyRequest(val token: String)
+
+@Serializable
+data class JoinPartyResult(
+    val partyId: Long,
+    val founder: String,
+    val members: List<PartyMember> = emptyList(),
+    val multiplier: Double,
+    val score: Int,
+    val myBonus: Int,
+)
+
+@Serializable
+data class ServerTime(val serverTimeMs: Long)
 
 /** Osobní číslo hráče: čas `HH:MM:SS` (místní čas hráče), náhodný od serveru, nebo [custom] zadaný hráčem. */
 @Serializable
@@ -144,6 +182,22 @@ interface HappyTimeApi {
     /** Šťastné dny roku (veřejné, cachovatelné). */
     @GET("v1/lucky-days")
     suspend fun getLuckyDays(@Query("year") year: Int): Response<List<LuckyDay>>
+
+    /** Založí partu k dnešnímu zachycení šťastné nebo datové minuty; kód je jen v první odpovědi (201). */
+    @POST("v1/parties")
+    suspend fun createParty(@Body body: CreatePartyRequest): Response<Party>
+
+    /** Připojí k partě podle kódu přečteného z NFC nebo QR (bez předpony `ht1:`). */
+    @POST("v1/parties/join")
+    suspend fun joinParty(@Body body: JoinPartyRequest): Response<JoinPartyResult>
+
+    /** Stav party (jen pro členy). */
+    @GET("v1/parties/{id}")
+    suspend fun getParty(@Path("id") id: Long): Response<Party>
+
+    /** Čas serveru (bez přihlášení); slouží k přesnému odpočtu okna party. */
+    @GET("v1/time")
+    suspend fun getTime(): Response<ServerTime>
 
     /** Smaže účet a všechna data hráče (nevratné). */
     @DELETE("v1/players/me")

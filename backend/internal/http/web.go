@@ -127,6 +127,9 @@ func historyRows(items []store.HistoryItem, loc *time.Location) []historyRow {
 			base, _ = game.Score(p)
 		}
 		r.Detail = breakdown(it, base)
+		if it.GroupMult > 1 && !it.Voided {
+			r.Title += " · Parta ×" + formatMult(it.GroupMult) // bez jmen partnerů (SPEC-2.2.md §10.4)
+		}
 		if it.Voided {
 			r.Detail = "zneplatněno"
 		}
@@ -141,7 +144,7 @@ func breakdown(it store.HistoryItem, base int) string {
 	if base <= 0 {
 		return ""
 	}
-	sec, day, pers := max(it.SecondsMult, 1), max(it.DayMult, 1), 1.0
+	sec, day, pers, group := max(it.SecondsMult, 1), max(it.DayMult, 1), 1.0, max(it.GroupMult, 1)
 	if it.PersonalMult > 0 {
 		pers = it.PersonalMult
 	}
@@ -155,8 +158,11 @@ func breakdown(it store.HistoryItem, base int) string {
 	if day != 1 {
 		parts = append(parts, "den "+formatMult(day))
 	}
-	if usage := math.Round(float64(it.Score)/(float64(base)*sec*day*pers)*2) / 2; usage > 0 && usage != 1 {
+	if usage := math.Round(float64(it.Score)/(float64(base)*sec*day*pers*group)*2) / 2; usage > 0 && usage != 1 {
 		parts = append(parts, "telefon "+formatMult(usage))
+	}
+	if group != 1 {
+		parts = append(parts, "parta "+formatMult(group))
 	}
 	if len(parts) == 1 {
 		return ""

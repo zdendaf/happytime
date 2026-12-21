@@ -64,7 +64,10 @@ import cz.happytime.app.data.PlayerSlots
 import cz.happytime.app.domain.AccessMessages
 import cz.happytime.app.domain.CatchMessages
 import cz.happytime.app.domain.LinkMessages
+import cz.happytime.app.domain.PartyMessages
+import cz.happytime.app.domain.PartyRules
 import cz.happytime.app.domain.PatternLabel
+import cz.happytime.app.data.Party
 import cz.happytime.app.domain.SlotMessages
 import cz.happytime.app.domain.SlotTime
 import cz.happytime.app.usage.UsageReader
@@ -116,7 +119,7 @@ class MainActivity : ComponentActivity() {
 
 /** Fotka na pozadí, na ní vycentrovaný sloupec o maximální šířce (mobil i tablet). */
 @Composable
-private fun Screen(content: @Composable ColumnScope.() -> Unit) {
+internal fun Screen(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize()) {
         PhotoBackground(Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -131,7 +134,7 @@ private fun Screen(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Brand(subtitle: String) {
+internal fun Brand(subtitle: String) {
     Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             buildAnnotatedString {
@@ -244,7 +247,7 @@ private fun RegisterScreen(app: HappyTimeApp, notice: String?, onDone: () -> Uni
 }
 
 @Composable
-private fun accentButton() = ButtonDefaults.buttonColors(
+internal fun accentButton() = ButtonDefaults.buttonColors(
     containerColor = Accent,
     contentColor = Ink,
     disabledContainerColor = Color.White.copy(alpha = 0.6f),
@@ -279,6 +282,17 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
     var remainingSec by remember { mutableIntStateOf(0) }
     // Zvýší se po zachycení, aby se karta osobních čísel načetla znovu (stav „zachyceno dnes“).
     var catchTick by remember { mutableIntStateOf(0) }
+    // Parta (SPEC-2.2.md): založená parta (obrazovka zakladatele) a obrazovka „Připojit se“.
+    var hosting by remember { mutableStateOf<Party?>(null) }
+    var joining by remember { mutableStateOf(false) }
+    var inviteError by remember { mutableStateOf<String?>(null) }
+    var caughtAt by remember { mutableLongStateOf(0L) }
+
+    hosting?.let { PartyHostScreen(app, it, onSignedOut) { hosting = null }; return }
+    if (joining) {
+        PartyJoinScreen(app, resumeTick) { joining = false }
+        return
+    }
 
     LaunchedEffect(lockedUntil) {
         while (true) {
@@ -311,6 +325,7 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
 
         LuckyDayBanner(app, resumeTick)
         DateMinutesCard(app, resumeTick)
+        PartyJoinCard(app)
 
         GlassCard(Modifier.fillMaxWidth()) {
             Text("Všimni si šťastného času a klepni. Nápověda nebude.", color = Soft)
@@ -328,6 +343,10 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
                         last = when (val r = app.repository.catchNow(usage)) {
                             is Outcome.Ok -> {
                                 catchTick++
+                                caughtAt = SystemClock.elapsedRealtime()
+                                inviteError = null
+                                // Čeká-li se na tohle zachycení kvůli připojení k partě, odešle se samo.
+                                app.partyJoin.catchSucceeded()
                                 TapResult.Caught(r.value)
                             }
                             is Outcome.Fail -> {
@@ -356,11 +375,39 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
                     Text("Chyceno! ${r.luckyMinute}", style = MaterialTheme.typography.titleLarge)
                     val label = PatternLabel.of(r.pattern) + (r.slot?.let { " $it" } ?: "")
                     Text(
-                        "$label: ${CatchMessages.points(r.baseScore, r.usageMultiplier, r.score, r.secondsMultiplier, r.dayMultiplier, r.personalMultiplier)}",
+                        "$label: ${CatchMessages.points(r.baseScore, r.usageMultiplier, r.score, r.secondsMultiplier, r.dayMultiplier, r.personalMultiplier, r.groupMultiplier)}",
                         color = Soft,
                     )
                     if (r.secondsMultiplier > 1.0 && r.exactSecond != null) {
                         Text("Šťastná sekunda ${r.exactSecond} ${CatchMessages.factor(r.secondsMultiplier)}", color = Soft)
+                    }
+                    PartyMessages.badge(r.groupMultiplier)?.let { Text(it, color = Soft) }
+                    // Parta jen pro šťastnou a datovou minutu, ne pro osobní číslo; nabídka platí jen krátce po chycení.
+                    var sinceCatch by remember(caughtAt) { mutableLongStateOf(0L) }
+                    LaunchedEffect(caughtAt) {
+                        while (true) {
+                            sinceCatch = SystemClock.elapsedRealtime() - caughtAt
+                            if (sinceCatch > PartyRules.INVITE_WINDOW_MS) break
+                            delay(1000)
+                        }
+                    }
+                    if (PartyRules.canInvite(r.pattern, sinceCatch)) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(enabled = !busy, onClick = {
+                            busy = true
+                            inviteError = null
+                            scope.launch {
+                                when (val p = app.repository.createParty(r.luckyMinute)) {
+                                    is Outcome.Ok -> hosting = p.value
+                                    is Outcome.Fail -> {
+                                        if (p.code == "unauthorized") onSignedOut()
+                                        inviteError = PartyMessages.createFailure(p.code)
+                                    }
+                                }
+                                busy = false
+                            }
+                        }) { Text("Pozvat partu") }
+                        inviteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
                 }
                 is TapResult.Missed -> {
@@ -369,6 +416,16 @@ private fun HomeScreen(app: HappyTimeApp, resumeTick: Int, onAccountDeleted: () 
                 }
                 null -> {}
             }
+        }
+
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Parta", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Chytíte-li stejnou šťastnou nebo datovou minutu společně, body všem rostou. Parta se zakládá po chycení minuty.",
+                style = MaterialTheme.typography.bodySmall, color = Soft,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { joining = true }) { Text("Připojit se k partě") }
         }
 
         SlotsCard(app, resumeTick + catchTick, onSignedOut)

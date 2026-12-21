@@ -16,6 +16,8 @@
 <li><strong>Zachycení a chybná klepnutí</strong>: čas (serverový), minuta, získané body, případné penalizace. Veřejná je historie zachycení, body a penalizace na stránce hráče.</li>
 <li><strong>Údaj o používání telefonu</strong>: jen počet minut za poslední hodinu, a jen pokud to v aplikaci výslovně povolíš. Seznam aplikací se nečte ani neposílá.</li>
 <li><strong>Osobní čísla</strong> jsou časy dne. Server je přidělí náhodně, nebo si čas můžeš zvolit sám (zadává se jen čas dne, žádný text). <strong>Nezadávej čas s osobním významem</strong>, třeba hodinu narození. Ručně zadaný čas se nezveřejňuje: na stránce hráče, v historii ani v oznámení se místo něj zobrazí „vlastní čas“, vidíš ho jen ty v aplikaci. Server ho uchovává do smazání účtu. Hra tě nikdy nežádá o datum narození, telefon ani jiný volný údaj.</li>
+<li><strong>Parta (společné chycení)</strong>: když se s jiným hráčem potkáte a společně chytíte tutéž minutu, server si zapamatuje <strong>kdo byl s kým v partě</strong> (datum a minuta). Je to vztahový údaj, který slouží k výpočtu bonusu za partu a k ochraně proti zneužití (například opakované farmení stejné dvojice). Uchovává se do smazání účtu. Členové party vidí přezdívky ostatních členů, které jsou veřejné i v žebříčku; stránka hráče jména partnerů neukazuje. Kód party (přenášený NFC nebo QR) platí pár sekund a server ukládá jen jeho hash. Žádná poloha ani kontakty se nesbírají: blízkost dokládá jen přenesený kód.</li>
+<li><strong>Kamera a NFC</strong>: kamera se použije jen ve chvíli, kdy v aplikaci vědomě skenuješ QR kód party, a oprávnění se vyžádá až při prvním skenování. Obraz se zpracovává přímo v telefonu a nikam se neposílá ani neukládá. NFC slouží jen k výměně kódu party s druhým telefonem s naší aplikací a nic jiného nečte.</li>
 <li><strong>Datové minuty</strong> vycházejí z veřejného kalendáře (dnešní datum jako čas, např. 21. 12. a 21:12). Nejsou to žádné tvoje údaje.</li>
 </ul>
 <p>Neukládáme e-mail, jméno, polohu ani seznam aplikací. Adresy klientů se pro omezení pokusů o propojení zařízení drží jen v paměti serveru.</p>
@@ -29,7 +31,7 @@
 <h2>Příjemci</h2>
 <ul>
 <li><strong>Hostingový server</strong>, na kterém hra běží.</li>
-<li><strong>Discord</strong>: do komunitního kanálu se posílá oznámení o zachycení, tedy přezdívka a veřejné údaje o zachycení (minuta, vzor, body, odkaz na stránku hráče); u osobního čísla s ručně zadaným časem bez minuty. Nic dalšího.</li>
+<li><strong>Discord</strong>: do komunitního kanálu se posílá oznámení o zachycení, tedy přezdívka a veřejné údaje o zachycení (minuta, vzor, body, odkaz na stránku hráče); u osobního čísla s ručně zadaným časem bez minuty. Po vzniku party s alespoň dvěma členy navíc jedna zpráva s přezdívkami členů, minutou a násobkem. Nic dalšího.</li>
 </ul>
 <p>Údaje nepředáváme k reklamním ani jiným účelům.</p>
 

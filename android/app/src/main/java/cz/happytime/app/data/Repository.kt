@@ -101,6 +101,26 @@ class Repository(private val api: HappyTimeApi, private val prefs: Prefs) {
         return res
     }
 
+    /** Založí partu k zachycení minuty [minute] (`HH:MM`). */
+    suspend fun createParty(minute: String): Outcome<Party> = call { api.createParty(CreatePartyRequest(minute)) }
+
+    /** Připojí k partě podle [token] (bez předpony `ht1:`). */
+    suspend fun joinParty(token: String): Outcome<JoinPartyResult> = call { api.joinParty(JoinPartyRequest(token)) }
+
+    /** Stav party pro člena. */
+    suspend fun party(id: Long): Outcome<Party> = call { api.getParty(id) }
+
+    /**
+     * Rozdíl „čas serveru − čas zařízení“ v ms (z `GET /v1/time`); při chybě 0. Slouží k odpočtu okna party,
+     * aby nezáleželo na tom, jestli má telefon správné hodiny.
+     */
+    suspend fun serverOffsetMs(): Long {
+        val before = System.currentTimeMillis()
+        val res = call { api.getTime() }
+        val after = System.currentTimeMillis()
+        return if (res is Outcome.Ok) res.value.serverTimeMs - (before + after) / 2 else 0L
+    }
+
     /** Smaže účet na serveru; po úspěchu zapomene účet i na tomto zařízení. */
     suspend fun deleteAccount(): Outcome<Unit> {
         val res = callNoBody { api.deletePlayer() }

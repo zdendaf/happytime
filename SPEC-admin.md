@@ -35,7 +35,7 @@ Ovládání je přes **CLI `htadmin`** nad **admin API** na samostatném portu. 
 | Ban | zablokovaný účet: nemůže hrát ani se přihlásit, je skrytý na webu, data zůstávají |
 | Blokace IP | zakázaný přístup z adresy nebo rozsahu (CIDR), volitelně s datem vypršení |
 | Blokace zařízení | zakázaná registrace zařízení podle otisku (`device_hash`) |
-| Zneplatněné zachycení | zachycení s `voided_at`; nepočítá se do bodů ani žebříčku |
+| Zneplatněné zachycení | zachycení s `voided_at`; nepočítá se do bodů ani žebříčku; je-li v partě (SPEC-2.2.md), hráč z ní odejde a ostatním členům se přepočítá násobek |
 | Token správce | tajný řetězec pro admin API; v prostředí serveru je jen jeho hash |
 
 ## 3. Přístup a bezpečnost

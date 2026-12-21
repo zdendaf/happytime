@@ -134,3 +134,77 @@ func TestNotifyNeverBlocks(t *testing.T) {
 		t.Fatal("Notify blocked")
 	}
 }
+
+func TestPartyMessage(t *testing.T) {
+	tests := []struct {
+		name string
+		p    Party
+		want string
+	}{
+		{"dva členové ×1,5", Party{Nicknames: []string{"Zdenda F.", "Pepa"}, Minute: "11:11", Multiplier: 1.5}, "🤝 Parta **Zdenda F.** a **Pepa** chytili **11:11** společně (×1,5)"},
+		{"tři členové ×2", Party{Nicknames: []string{"Zdenda F.", "Pepa", "Lenka"}, Minute: "11:11", Multiplier: 2}, "🤝 Parta **Zdenda F.**, **Pepa** a **Lenka** chytili **11:11** společně (×2)"},
+		{"strop ×3", Party{Nicknames: []string{"A", "B", "C", "D", "E", "F"}, Minute: "21:12", Multiplier: 3}, "🤝 Parta **A**, **B**, **C**, **D**, **E** a **F** chytili **21:12** společně (×3)"},
+		{"přezdívky se escapují a nepingují", Party{Nicknames: []string{"@everyone", "a_b*"}, Minute: "11:11", Multiplier: 1.5}, "🤝 Parta **@\u200beveryone** a **a\\_b\\*** chytili **11:11** společně (×1,5)"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := PartyMessage(tc.p); got != tc.want {
+				t.Fatalf("got %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPartyMessageIsPostedAsPlainTextWithoutMentions(t *testing.T) {
+	got := make(chan map[string]any, 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		got <- m
+		w.WriteHeader(204)
+	}))
+	defer ts.Close()
+
+	d := NewDiscord(ts.URL, quiet()).WithGIFs(fakeGIFs{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	d.NotifyParty(Party{Nicknames: []string{"Alice", "Bob"}, Minute: "11:11", Multiplier: 1.5})
+
+	select {
+	case m := <-got:
+		if !strings.Contains(m["content"].(string), "Parta **Alice** a **Bob**") {
+			t.Errorf("content: %v", m["content"])
+		}
+		if _, hasEmbeds := m["embeds"]; hasEmbeds {
+			t.Errorf("zpráva o partě je bez GIFu: %v", m["embeds"])
+		}
+		am := m["allowed_mentions"].(map[string]any)
+		if p, _ := am["parse"].([]any); len(p) != 0 {
+			t.Errorf("allowed_mentions: %v", am)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no request")
+	}
+}
+
+// fakeGIFs by vrátil GIF vždy; zpráva o partě ho nesmí použít.
+type fakeGIFs struct{}
+
+func (fakeGIFs) Find(context.Context, string) string { return "https://media.example/x.gif" }
+
+func TestNotifyPartyNeverBlocks(t *testing.T) {
+	d := NewDiscord("http://127.0.0.1:1/x", quiet())
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < queueSize*3; i++ {
+			d.NotifyParty(Party{})
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("NotifyParty blocked")
+	}
+}

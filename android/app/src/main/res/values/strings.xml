@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Šťastný čas</string>
+    <string name="hce_description">Kód party Šťastného času</string>
+    <string name="hce_aid_group">Přenos kódu party mezi telefony</string>
 </resources>

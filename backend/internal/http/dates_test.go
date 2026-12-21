@@ -401,3 +401,13 @@ func TestPrivacyPageMentionsCustomSlotsAndDateMinutes(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivacyPageMentionsPartyCameraAndNFC(t *testing.T) {
+	ts := newTestServer(t)
+	_, body := get(t, ts.URL+"/privacy")
+	for _, want := range []string{"kdo byl s kým v partě", "Kamera a NFC", "oprávnění se vyžádá až při prvním skenování", "nikam se neposílá ani neukládá", "přezdívky ostatních členů", "jedna zpráva s přezdívkami"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("zásady neobsahují %q", want)
+		}
+	}
+}

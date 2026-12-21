@@ -21,6 +21,7 @@ type NewCatch struct {
 	ReceivedAtMs int64
 	UsageMinutes *int // volitelný agregát; nil = hráč usage nepovolil
 	Score        int
+	RawScore     float64 // body před skupinovým násobkem party (SPEC-2.2.md §5); nové zachycení je vždy mimo partu
 
 	// Vrstvy 2.0. Slot != nil značí osobní minutu (kind = 'personal').
 	Slot         *int
@@ -63,12 +64,16 @@ func (s *Store) CreateCatch(ctx context.Context, c NewCatch) error {
 			return ErrAlreadyCaught
 		}
 	}
+	var raw any // NULL, pokud volající raw_score nezná: pak se při přepočtu party bere score
+	if c.RawScore > 0 {
+		raw = c.RawScore
+	}
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO catches (player_id, lucky_minute, local_date, received_at, usage_minutes, score,
-		                      kind, slot, exact_second, seconds_mult, day_mult, personal_mult, custom_slot)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                      kind, slot, exact_second, seconds_mult, day_mult, personal_mult, custom_slot, raw_score)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.PlayerID, c.LuckyMinute, c.LocalDate, c.ReceivedAtMs, c.UsageMinutes, c.Score,
-		kind, c.Slot, c.ExactSecond, c.SecondsMult, c.DayMult, c.PersonalMult, c.CustomSlot)
+		kind, c.Slot, c.ExactSecond, c.SecondsMult, c.DayMult, c.PersonalMult, c.CustomSlot, raw)
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) && se.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE &&

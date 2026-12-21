@@ -25,12 +25,14 @@ object CatchMessages {
         secondsMultiplier: Double = 1.0,
         dayMultiplier: Double = 1.0,
         personalMultiplier: Double? = null,
+        groupMultiplier: Double = 1.0,
     ): String {
         val parts = listOf(
             "osobní" to (personalMultiplier ?: 1.0),
             "sekunda" to secondsMultiplier,
             "den" to dayMultiplier,
             "telefon" to usageMultiplier,
+            "parta" to groupMultiplier,
         ).filter { it.second != 1.0 }
         if (parts.isEmpty()) return "+$score b."
         return "$baseScore b." + parts.joinToString("") { " × ${it.first} ${multiplier(it.second).removeSuffix(",0")}" } + " = $score b."

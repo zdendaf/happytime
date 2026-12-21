@@ -34,6 +34,13 @@ func newTestServer(t *testing.T) *httptest.Server {
 
 func newTestServerWithClock(t *testing.T, clock timesync.Clock) *httptest.Server {
 	t.Helper()
+	ts, _ := newTestServerAndServer(t, clock)
+	return ts
+}
+
+// newTestServerAndServer vrací i Server, aby test sáhl na úložiště, oznamovač a časovače.
+func newTestServerAndServer(t *testing.T, clock timesync.Clock) (*httptest.Server, *Server) {
+	t.Helper()
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +52,7 @@ func newTestServerWithClock(t *testing.T, clock timesync.Clock) *httptest.Server
 	srv.drawSecond = testDrawSecond
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return ts
+	return ts, srv
 }
 
 func TestHealthz(t *testing.T) {

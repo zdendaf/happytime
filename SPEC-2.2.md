@@ -1,6 +1,6 @@
 # Šťastný čas 2.2 – Parta (společné chycení) – specifikace
 
-Rozšíření [SPEC-2.0.md](SPEC-2.0.md) a [SPEC-2.1.md](SPEC-2.1.md). Hráči, kteří stojí vedle sebe a chytí tutéž šťastnou minutu, si body vynásobí. Důkazem blízkosti je **signál přenesený mezi telefony: NFC (hlavní) a QR kód (záloha)**. Stav: **návrh, neimplementováno**. Cílové vydání: backend + Android **0.9.0** (versionCode 9).
+Rozšíření [SPEC-2.0.md](SPEC-2.0.md) a [SPEC-2.1.md](SPEC-2.1.md). Hráči, kteří stojí vedle sebe a chytí tutéž šťastnou minutu, si body vynásobí. Důkazem blízkosti je **signál přenesený mezi telefony: NFC (hlavní) a QR kód (záloha)**. Stav: **implementováno (kroky 1 až 4: backend, OpenAPI, Android); ruční test s dvěma telefony (krok 5) a vydání (krok 6) zbývají**. Cílové vydání: backend + Android **0.9.0** (versionCode 9).
 
 ## 1. Cíle a rozsah
 
@@ -244,3 +244,31 @@ ALTER TABLE catches ADD COLUMN raw_score REAL;                 -- NULL u starýc
 | 6 | Zpětné přiznání násobku zakladateli už od 2 členů | ano |
 | 7 | Telefon uživatele má NFC? K testu je potřeba druhý telefon s NFC | neověřeno |
 | 8 | Zakladatel ztratí kód (restart aplikace v okně): server ukládá jen hash, kód už znovu nevydá | přijatelné, okno je 20 s; případně znovu založit nelze (idempotence) |
+
+## 14. Odchylky od návrhu
+
+Odchylky a upřesnění zjištěné při implementaci.
+
+**Backend a API**
+
+- `JoinPartyResult.founder` je přezdívka zakladatele (string); `members` v odpovědi na založení i připojení je pole `PartyMember` stejně jako v `GET /v1/parties/{id}` (u založení navíc `open`).
+- Opakované připojení téhož člena je idempotentní: 200 a `myBonus` 0.
+- Připojení hráče, který je už v jiné partě téže minuty, vrací `own_party` (stejně jako zakladatel vlastní party).
+- `pair_limit` se kontroluje oběma směry (kdokoli z dvojice byl zakladatelem dřív).
+- `same_device` je prakticky nedosažitelný (`device_hash` je UNIQUE, jeden účet = jedno zařízení); kontrola je v kódu, ale netestovaná.
+- `party_limit` se počítá podle `parties.local_date` zakladatele.
+- Neplatný nebo špatně tvarovaný token (jiná délka než 11 znaků) vrací 404 `party_not_found`; server toleruje předponu `ht1:`.
+- `catches.raw_score`: u starých řádků s NULL se při prvním přepočtu uloží odvozená hodnota `score / group_mult`, jinak by se druhý přepočet násobil dvakrát (nalezeno testem). To je odchylka od doslovného `coalesce(raw_score, score)`.
+- Přidán index `catches_party`. Souběžná připojení řadí `lockWrite` (no-op UPDATE na začátku transakce) kvůli SQLite.
+- Parta, která po `void` zachycení přijde o všechny členy, se maže; člen se při `void` odebere a ostatním se přepočítá násobek (`players void-catches` i `catches void`, audit `leftParty`/`leftParties`).
+- Webová historie: titulek „· Parta ×N“ a „parta N“ v rozpisu bodů.
+- Discord: časovač je okno + 2 s rezerva (`closeGrace`).
+
+**Android 0.9.0**
+
+- Závislosti: `com.google.zxing:core:3.5.3`, `androidx.camera:camera-{core,camera2,lifecycle,view}:1.4.1`, `com.google.mlkit:barcode-scanning:17.3.0` (model přibalený v aplikaci).
+- Klient po přečtení kódu zkusí připojení hned; na `no_catch` čeká na zachycení do 20 s od přečtení kódu (klient nezná minutu party, rozhoduje server). Stavový automat je `PartyJoinMachine`.
+- Odpočet okna zakladatele používá offset ze `GET /v1/time`, ne hodiny telefonu.
+- Nabídka „Pozvat partu“ se po chycení skryje po 65 s (konec minuty + tolerance).
+- Obrazovka „Připojit se k partě“ se po přečtení kódu zavře; čekání a výsledek ukazuje karta na hlavní obrazovce.
+- Nevyzkoušeno: NFC (vysílač i čtečka) a kamera se skenerem QR; vyžadují dva fyzické telefony (krok 5). Ověřeny jsou jen jednotkové testy čistých funkcí a sestavení.

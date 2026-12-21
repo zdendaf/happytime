@@ -26,6 +26,7 @@ htadmin ip unblock <id> --reason TEXT [--yes]
 htadmin ip list | ip check <ip>
 htadmin audit [--target player:42] [--actor NAME] [--limit N]
 ```
+Zneplatnění zachycení, které bylo v partě (SPEC-2.2), hráče z party odebere a ostatním členům přepočítá skupinový násobek.
 Všechny berou `--json`. Bez `--yes` je každá změna jen suchý běh. Výstupní kódy: 0 v pořádku,
 1 chyba, 2 chybné argumenty, 3 nenalezeno, 4 odmítnuto serverem (401/403/409/429), 5 server nedostupný.
 Příkazy `stats` a `suspicious` zatím neexistují (fáze 2): podezřelé účty hledej přes

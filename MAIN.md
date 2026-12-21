@@ -224,6 +224,7 @@ Celkem **143 šťastných minut denně**, včetně noci (nikdo nenotifikuje, tak
 | sekunda (`game.SecondsMultiplier`) | okamžik v toleranci ±1 s od šťastné sekundy `HH:MM:SS` uvnitř šťastné minuty (184 šťastných sekund denně) | ×3 samé stejné číslice, jinak ×2 (dvojice, zrcadlo, hodiny = minuty = sekundy, celá hodina, řada +1) |
 | den (`game.DayMultiplier`) | `DD = MM`, `DDMM` je palindrom, státní svátek a Štědrý den; shoda `HH:MM` šťastné minuty s `DD:MM` data | ×2; shoda data a času ×3 (nesčítá se) |
 | osobní číslo | každý hráč má 3 náhodné sloty od serveru; klepnutí v osobní minutě je zachycení se `pattern = personal`, základ 30 b. | `min(3,0; 1,0 + 0,1 × týdnů držení)` a ×2 za přesnou sekundu slotu |
+| parta (`game.GroupMultiplierTenths`) | hráči, kteří chytí tutéž šťastnou nebo datovou minutu a potkají se (NFC, QR), viz [SPEC-2.2.md](SPEC-2.2.md); násobí se body už existujícího zachycení | `min(3,0; 1,0 + 0,5 × (n − 1))` pro `n` členů, přepočet všem členům; `score = round(raw × násobek)` |
 
 ### Bonus za nepoužívání telefonu (dobrovolný)
 
